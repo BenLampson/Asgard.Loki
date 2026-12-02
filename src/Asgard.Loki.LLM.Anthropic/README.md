@@ -7,6 +7,8 @@ Native Claude Messages provider for the Asgard.Loki .NET SDK.
 | API / feature | Support |
 | --- | --- |
 | `POST /v1/messages` | Complete JSON and SSE |
+| Messages API version | `2023-06-01` by default. Select `2026-10-21` explicitly for endpoints supporting the new contract. |
+| Prompt cache pre-warming | Non-streaming Messages with `MaxTokens = 0`, explicit cache breakpoints and native usage |
 | Tools, image/document blocks, thinking/signatures, cache controls, future JSON fields | Preserved in their native shape |
 | Unknown SSE events, event IDs and retry hints | Preserved; hints do not cause retries |
 | HTTP errors / interrupted streams | Original HTTP status/body; missing `message_stop` or error terminal fails |
@@ -18,7 +20,7 @@ Native Claude Messages provider for the Asgard.Loki .NET SDK.
 using Asgard.Loki.LLM;
 using Asgard.Loki.LLM.Anthropic;
 
-var provider = new AnthropicLlmProvider(httpFactory);
+var provider = new AnthropicLlmProvider(httpFactory, apiVersion: "2026-10-21");
 // Register provider in LlmOptions.Providers and configure an ordinary LlmTarget:
 var target = new LlmTarget
 {
@@ -37,6 +39,14 @@ var result = await loki.LLM.ClaudeMessages.CreateAsync(new ClaudeMessageRequest
 ```
 
 The target must be included in a route whose public `Model` is `assistant`. The model name and output limit are explicit caller choices. Default authentication uses request-local `x-api-key` and `anthropic-version` headers; the default version is `2023-06-01`. Select another version with the constructor. Configure optional `anthropic-beta` headers on the named HTTP client `Asgard.Loki.LLM.Anthropic`. Changing version/client identity invalidates old Session bindings; change `LlmTarget.Version` when external HTTP defaults change semantics.
+
+### Messages version 2026-10-21
+
+Select `apiVersion: "2026-10-21"` for each provider serving this version. Omit `temperature`, `top_p` and `top_k`, including default values. Place documents directly in user messages. Prior assistant replies can still contain a document nested in a tool result and text with citations. User text blocks, including text in search results, can only omit citations or carry null or an empty array. Documents and search results retain their native `citations.enabled` setting. The adapter checks these rules before HTTP dispatch. Continue using the version supported by each compatible endpoint. On Amazon Bedrock, the new version requires Claude 4.7 or later. See the [official migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21).
+
+For a cache pre-warm on a supporting endpoint, send a non-streaming `CreateAsync` request with `MaxTokens = 0` and a cache breakpoint on the shared prefix. Read `usage.cache_creation_input_tokens` and `usage.cache_read_input_tokens` to see the result. Manual extended thinking, structured output, forced tools and on-demand compaction require output and cannot accompany a pre-warm. The SDK preserves the empty native content array and the upstream usage. See [prompt cache pre-warming](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache).
+
+For the message threads beta, configure `anthropic-beta: message-threads-2026-08-12` on the named client. Set `Parameters["thread"]` to the JSON object `{"type":"create"}` on the first request. Continue with `{"type":"continue","previous_message_id":"<upstream message id>"}` and only the new messages. To resume a `pause_turn`, send an empty messages array. The caller manages replay and history. Loki's `SessionId` binds both calls to the same upstream target. See [message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
 
 The provider references only `Asgard.Loki.LLM`, capability-independent `Asgard.Loki.Infrastructure` and standard Microsoft HTTP components. It does not convert Chat/Responses or execute tools. Optional explicit conversion is supplied separately by `Asgard.Loki.LLM.Conversion`. Disable generation POST retries and hedging in the supplied HTTP factory.
 

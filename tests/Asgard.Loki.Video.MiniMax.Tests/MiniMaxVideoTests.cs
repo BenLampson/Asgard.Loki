@@ -12,11 +12,12 @@ namespace Asgard.Loki.Video.MiniMax.Tests;
 public sealed class MiniMaxVideoTests
 {
     /// <summary>完整原生文本、首尾帧和多模态输入保真，查询使用所选版本的原生路径和结构。</summary>
-    [Theory] [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]
+    [Theory] [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
     public async Task SubmitAndQuery_PreserveFullNativeWire(int index)
     {
         var fixture = Data().GetProperty("submissions")[index]; var wire = fixture.GetProperty("wire_request");
         var version = Enum.Parse<MiniMaxVideoApiVersion>(fixture.GetProperty("version").GetString()!); var taskId = version == MiniMaxVideoApiVersion.V1 ? "hailuo-v1-01" : "hailuo-v2-01"; var calls = 0;
+        var completed = fixture.TryGetProperty("query_response", out var queryResponse) ? queryResponse : Query(version, 5);
         using var handler = new StubHttpHandler(async (request, ct) =>
         {
             Assert.Equal("Bearer fixture-hailuo-key", request.Headers.Authorization!.ToString());
@@ -28,13 +29,13 @@ public sealed class MiniMaxVideoTests
             }
             Assert.Equal(HttpMethod.Get, request.Method); Assert.Null(request.Content);
             Assert.Equal(version == MiniMaxVideoApiVersion.V1 ? "https://hailuo.invalid/v1/query/video_generation?task_id=" + taskId : "https://hailuo.invalid/v2/query/video_generation/" + taskId, request.RequestUri!.AbsoluteUri);
-            return Json(Query(version, 5));
+            return Json(completed);
         });
         var factory = new StubHttpClientFactory(handler); var options = Options(version, wire.GetProperty("model").GetString()!); await using var loki = Build(factory, options);
         var task = await loki.Video.SubmitAsync(Request(index), TestContext.Current.CancellationToken); Assert.Equal(VideoTaskState.Submitted, task.Snapshot.State); Assert.False(task.Snapshot.IsTerminal); Assert.Null(task.Snapshot.NativeStatus);
         Assert.True(JsonElement.DeepEquals(fixture.GetProperty("response"), task.Snapshot.Data)); var persisted = JsonSerializer.Deserialize<VideoTaskReference>(JsonSerializer.Serialize(task.Reference))!;
         await using var rebuilt = Build(factory, options); var current = await rebuilt.Video.GetAsync(persisted, TestContext.Current.CancellationToken);
-        Assert.Equal(VideoTaskState.Succeeded, current.Snapshot.State); Assert.True(JsonElement.DeepEquals(Query(version, 5), current.Snapshot.Data)); Assert.Equal(2, handler.Calls);
+        Assert.Equal(VideoTaskState.Succeeded, current.Snapshot.State); Assert.True(JsonElement.DeepEquals(completed, current.Snapshot.Data)); Assert.Equal(2, handler.Calls);
     }
     /// <summary>v1 状态保持大小写和原文，未来状态不猜测为失败或成功。</summary>
     [Theory] [InlineData(0, VideoTaskState.Running)] [InlineData(1, VideoTaskState.Queued)] [InlineData(2, VideoTaskState.Running)]
@@ -44,6 +45,41 @@ public sealed class MiniMaxVideoTests
     [Theory] [InlineData(0, VideoTaskState.Queued)] [InlineData(1, VideoTaskState.Running)] [InlineData(2, VideoTaskState.Failed)]
     [InlineData(3, VideoTaskState.Cancelled)] [InlineData(4, VideoTaskState.Unknown)] [InlineData(5, VideoTaskState.Succeeded)]
     public Task V2Lifecycle_PreservesFullSnapshot(int index, VideoTaskState expected) => CheckState(MiniMaxVideoApiVersion.V2, index, expected);
+
+    /// <summary>flat 由创建参数选定，之后按原路径查询；任务级错误、未知状态和成功结果都保留在根对象。</summary>
+    [Theory]
+    [InlineData("succeeded", VideoTaskState.Succeeded)]
+    [InlineData("failed", VideoTaskState.Failed)]
+    [InlineData("future", VideoTaskState.Unknown)]
+    public async Task V2FlatQuery_PreservesTaskAtRoot(string status, VideoTaskState state)
+    {
+        var fixture = Data().GetProperty("submissions")[5];
+        var flat = JsonNode.Parse(fixture.GetProperty("query_response").GetProperty("task").GetRawText())!.AsObject();
+        flat["status"] = status;
+        if (state != VideoTaskState.Succeeded) flat.Remove("content");
+        if (state == VideoTaskState.Failed) flat["error"] = new JsonObject { ["code"] = "generation_failed", ["message"] = "fixture detail" };
+        using var handler = new StubHttpHandler(async (message, token) =>
+        {
+            if (message.Method == HttpMethod.Post)
+            {
+                using var payload = JsonDocument.Parse(await message.Content!.ReadAsByteArrayAsync(token));
+                Assert.Equal("flat", payload.RootElement.GetProperty("response_format").GetString());
+                return Json(fixture.GetProperty("response"));
+            }
+            Assert.Equal(HttpMethod.Get, message.Method);
+            Assert.Equal("/v2/query/video_generation/hailuo-v2-01", message.RequestUri!.PathAndQuery);
+            return Json(flat.ToJsonString());
+        });
+        await using var client = Build(new StubHttpClientFactory(handler), Options(MiniMaxVideoApiVersion.V2, "MiniMax-H3-Max"));
+        var request = Request(5);
+        request.Parameters["response_format"] = "flat";
+        var submitted = await client.Video.SubmitAsync(request, TestContext.Current.CancellationToken);
+        var result = await client.Video.GetAsync(submitted.Reference, TestContext.Current.CancellationToken);
+        Assert.Equal(state, result.Snapshot.State);
+        Assert.Equal(status, result.Snapshot.NativeStatus);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(flat), result.Snapshot.Data));
+        Assert.Equal(2, handler.Calls);
+    }
     /// <summary>对照完整固定原生结果，终态不能来自 HTTP 成功或未知值。</summary>
     private static async Task CheckState(MiniMaxVideoApiVersion version, int index, VideoTaskState expected)
     {

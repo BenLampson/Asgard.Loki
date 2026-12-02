@@ -8,7 +8,7 @@ internal sealed class ClaudeMessagesClient(LlmInvocation invocation) : IClaudeMe
     /// <inheritdoc />
     public async Task<ClaudeMessage> CreateAsync(ClaudeMessageRequest request, LlmCallOptions options, CancellationToken cancellationToken = default)
     {
-        Validate(request);
+        Validate(request, stream: false);
         var payload = LlmInvocation.Payload(request, request.Model, false);
         var call = await invocation.ResolveAsync(request.Model, LlmProtocol.ClaudeMessages, options, null, cancellationToken, request: payload).ConfigureAwait(false);
         payload["model"] = call.Context.Target.UpstreamModel;
@@ -19,7 +19,7 @@ internal sealed class ClaudeMessagesClient(LlmInvocation invocation) : IClaudeMe
     public async IAsyncEnumerable<ClaudeMessageEvent> StreamAsync(ClaudeMessageRequest request, LlmCallOptions options,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        Validate(request);
+        Validate(request, stream: true);
         var payload = LlmInvocation.Payload(request, request.Model, true);
         var call = await invocation.ResolveAsync(request.Model, LlmProtocol.ClaudeMessages, options, null, cancellationToken, request: payload).ConfigureAwait(false);
         payload["model"] = call.Context.Target.UpstreamModel;
@@ -28,11 +28,11 @@ internal sealed class ClaudeMessagesClient(LlmInvocation invocation) : IClaudeMe
     }
 
     /// <summary>拒绝公共字段冲突，保留所有原生扩展参数。</summary>
-    private static void Validate(ClaudeMessageRequest request)
+    private static void Validate(ClaudeMessageRequest request, bool stream)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Messages);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(request.MaxTokens);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.MaxTokens, stream ? 1 : 0, nameof(request.MaxTokens));
         LlmInvocation.ValidateParameters(request.Parameters, "model", "messages", "max_tokens");
         LlmJsonInput.Request(request.Model, request.Messages, request.Parameters);
     }

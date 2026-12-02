@@ -8,7 +8,7 @@ namespace Asgard.Loki.LLM.Conversion.Tests;
 public sealed class ToolErrorConversionTests
 {
     public static TheoryData<LlmProtocol, LlmToolErrorFormat> Directions => ToolErrorFixtures.Directions();
-    /// <summary>完整请求和往返均与独立金样比较，并断言反序同名工具调用关联。</summary>
+    /// <summary>完整请求和往返均与独立金样比较，并断言同名工具调用关联。</summary>
     [Theory] [MemberData(nameof(Directions))]
     public void CompleteRequestAndRoundtrip_MatchIndependentGoldens(LlmProtocol source, LlmToolErrorFormat format)
     {

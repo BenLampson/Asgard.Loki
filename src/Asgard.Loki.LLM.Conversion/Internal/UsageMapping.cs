@@ -37,10 +37,20 @@ internal static class UsageMapping
                 }
                 break;
             case LlmProtocol.ClaudeMessages:
-                Check(usage, doc, "$usage", "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation");
+                Check(usage, doc, "$usage", "input_tokens", "output_tokens", "output_tokens_details", "cache_read_input_tokens",
+                    "cache_creation_input_tokens", "cache_creation", "service_tier", "speed", "inference_geo", "server_tool_use");
+                ReadClaudeUsageMetadata(usage, doc);
                 Copy(usage, "input_tokens", doc.Usage, "claudeInput"); Copy(usage, "output_tokens", doc.Usage, "output");
+                if (usage["output_tokens_details"] is { } breakdown)
+                {
+                    var details = Object(breakdown);
+                    Check(details, doc, "$usage.output_tokens_details", "thinking_tokens");
+                    if (details["thinking_tokens"] is not JsonValue)
+                        throw new InvalidDataException("Claude 输出用量明细缺少 thinking_tokens 整数。");
+                    Copy(details, "thinking_tokens", doc.Usage, "reasoning");
+                }
                 Copy(usage, "cache_read_input_tokens", doc.Usage, "cached"); Copy(usage, "cache_creation_input_tokens", doc.Usage, "createdCache");
-                if (doc.Usage.ContainsKey("claudeInput")) doc.Usage["input"] = Count(doc, "claudeInput") + Count(doc, "cached") + Count(doc, "createdCache");
+                if (doc.Usage.ContainsKey("claudeInput")) doc.Usage["input"] = checked(Count(doc, "claudeInput") + Count(doc, "cached") + Count(doc, "createdCache"));
                 if (usage["cache_creation"] is not null)
                 {
                     var creation = Object(usage["cache_creation"]);
@@ -53,11 +63,13 @@ internal static class UsageMapping
                 Check(usage, doc, "$usage", "promptTokenCount", "candidatesTokenCount", "totalTokenCount", "cachedContentTokenCount", "thoughtsTokenCount");
                 Copy(usage, "promptTokenCount", doc.Usage, "input"); Copy(usage, "candidatesTokenCount", doc.Usage, "geminiOutput");
                 Copy(usage, "totalTokenCount", doc.Usage, "total"); Copy(usage, "cachedContentTokenCount", doc.Usage, "cached"); Copy(usage, "thoughtsTokenCount", doc.Usage, "reasoning");
-                if (doc.Usage.ContainsKey("geminiOutput")) doc.Usage["output"] = Count(doc, "geminiOutput") + Count(doc, "reasoning");
+                if (doc.Usage.ContainsKey("geminiOutput")) doc.Usage["output"] = checked(Count(doc, "geminiOutput") + Count(doc, "reasoning"));
                 break;
         }
         foreach (var field in doc.Usage.Where(f => f.Value is JsonValue))
             if (Number(field.Value) < 0) throw new InvalidDataException("Token 计数不能为负数。");
+        if (doc.Usage["output"] is not null && Count(doc, "reasoning") > Count(doc, "output"))
+            throw new InvalidDataException("推理 token 数超过输出总量。");
     }
 
     /// <summary>以目标协议的输入、缓存和推理统计口径生成结果。</summary>
@@ -76,7 +88,9 @@ internal static class UsageMapping
             }
             Copy(doc.Usage, "output", result, "output_tokens"); Copy(doc.Usage, "cached", result, "cache_read_input_tokens");
             Copy(doc.Usage, "createdCache", result, "cache_creation_input_tokens"); Copy(doc.Usage, "cacheCreationDetails", result, "cache_creation");
-            if (Count(doc, "reasoning") != 0) Loss(doc, "$usage.reasoning_tokens");
+            // Claude 只在完整响应或最终 message_delta 中报告推理明细。
+            if (requireComplete && doc.Usage["reasoning"] is { } reasoning)
+                result["output_tokens_details"] = new JsonObject { ["thinking_tokens"] = reasoning.DeepClone() };
             DiagnoseDetails(doc, "inputDetails", "cached_tokens"); DiagnoseDetails(doc, "outputDetails", "reasoning_tokens");
             return result;
         }
@@ -86,7 +100,6 @@ internal static class UsageMapping
             if (doc.Usage.ContainsKey("output"))
             {
                 var candidates = Count(doc, "output") - Count(doc, "reasoning");
-                if (candidates < 0) throw new InvalidDataException("推理 token 数超过输出总量。");
                 result["candidatesTokenCount"] = candidates;
             }
             Copy(doc.Usage, "cached", result, "cachedContentTokenCount"); Copy(doc.Usage, "reasoning", result, "thoughtsTokenCount");
@@ -105,7 +118,7 @@ internal static class UsageMapping
         if (Count(doc, "createdCache") != 0) Loss(doc, "$usage.cache_creation_input_tokens");
         if (doc.Usage["cacheCreationDetails"] is JsonObject creation && creation.Any(f => Number(f.Value) != 0)) Loss(doc, "$usage.cache_creation");
         var total = doc.Usage["total"]?.DeepClone();
-        if (total is null && doc.Usage.ContainsKey("input") && doc.Usage.ContainsKey("output")) total = JsonValue.Create(Count(doc, "input") + Count(doc, "output"));
+        if (total is null && doc.Usage.ContainsKey("input") && doc.Usage.ContainsKey("output")) total = JsonValue.Create(checked(Count(doc, "input") + Count(doc, "output")));
         if (total is not null) result[protocol == LlmProtocol.Gemini ? "totalTokenCount" : "total_tokens"] = total;
         return result;
     }
@@ -119,6 +132,27 @@ internal static class UsageMapping
     }
     /// <summary>读取累计计数，未提供的计数仅用于口径运算中的零项。</summary>
     private static long Count(ConversionDocument doc, string key) => Number(doc.Usage[key]);
+
+    /// <summary>实际服务级别、速度、地域保留在源响应；服务器工具的实际用量不能等价映射为 token。</summary>
+    private static void ReadClaudeUsageMetadata(JsonObject usage, ConversionDocument doc)
+    {
+        if (usage["service_tier"] is { } tier && Text(tier) is not ("standard" or "priority" or "batch"))
+            Loss(doc, "$usage.service_tier");
+        if (usage["speed"] is { } speed && Text(speed) is not ("standard" or "fast"))
+            Loss(doc, "$usage.speed");
+        if (usage["inference_geo"] is { } geo) _ = Text(geo);
+        if (usage["server_tool_use"] is not { } tools) return;
+        var counts = Object(tools);
+        Check(counts, doc, "$usage.server_tool_use", "web_fetch_requests", "web_search_requests");
+        foreach (var field in counts)
+        {
+            if (field.Key is not ("web_fetch_requests" or "web_search_requests")) continue;
+            var count = field.Value is null ? -1 : Number(field.Value);
+            if (count < 0)
+                throw new InvalidDataException("Claude 服务器工具调用次数必须是非负整数。");
+            if (count != 0) Loss(doc, "$usage.server_tool_use." + field.Key);
+        }
+    }
     /// <summary>即使目标保留细分计数，也不能把负数或非整数明细当成有效用量。</summary>
     private static void ValidateDetails(JsonObject details)
     {

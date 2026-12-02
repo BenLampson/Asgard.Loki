@@ -114,7 +114,9 @@ internal static class ReasoningMapping
             var thinking = Ensure(Ensure(target, "generationConfig"), "thinkingConfig");
             if (budget is not null) thinking["thinkingBudget"] = budget;
             else if (mode is not null) thinking["thinkingBudget"] = mode == "disabled" ? 0 : -1;
-            else if (effort is "minimal" or "low" or "medium" or "high") thinking["thinkingLevel"] = effort.ToUpperInvariant();
+            else if (effort is "minimal" or "low" or "medium" or "high"
+                || effort == "xhigh" && options.TargetSettings?.AllowedReasoningEfforts is not null)
+                thinking["thinkingLevel"] = effort.ToUpperInvariant();
             else if (effort is not null) Loss(doc, "$reasoning.effort", "unsupported_reasoning_effort");
             if (mode is not null && effort is not (null or "none")) Loss(doc, "$reasoning.effort", "reasoning_effort_not_representable");
             Copy(r, "include", thinking, "includeThoughts");

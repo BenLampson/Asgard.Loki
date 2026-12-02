@@ -100,9 +100,12 @@ public sealed partial class AwsLlmProvider : IClaudeMessagesAdapter, IBedrockCon
     /// <summary>发送前验证所选认证和默认头；SigV4 检查来源/期限并签名一次，Bearer 不访问签名来源。</summary>
     private void AuthenticateBeforeSend(HttpClient client, HttpRequestMessage message, byte[] body, AwsLlmSigningCredentials? credentials, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (client.DefaultRequestHeaders.Contains("anthropic-version"))
+            throw new InvalidOperationException("Bedrock Runtime 原生操作不能继承 Messages 接口的版本头。");
         if (_apiKey) { ValidateApiKeyDefaults(client, message, token); return; }
         ArgumentNullException.ThrowIfNull(credentials);
-        token.ThrowIfCancellationRequested(); SourceUnchanged(); var now = _time.GetUtcNow(); if (credentials.ExpiresOn <= now) throw new InvalidOperationException("AWS 凭据在发送前已过期。");
+        SourceUnchanged(); var now = _time.GetUtcNow(); if (credentials.ExpiresOn <= now) throw new InvalidOperationException("AWS 凭据在发送前已过期。");
         foreach (var header in client.DefaultRequestHeaders)
         {
             var name = header.Key.ToLowerInvariant();

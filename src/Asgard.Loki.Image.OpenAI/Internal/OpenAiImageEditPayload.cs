@@ -33,6 +33,7 @@ internal static class OpenAiImageEditPayload
             if (!streaming && stream.ValueKind == JsonValueKind.True) throw new NotSupportedException("stream=true 必须使用独立编辑流式入口。");
         }
         if (streaming && !parameters.ContainsKey("stream")) parameters.Add("stream", JsonSerializer.SerializeToElement(true));
+        OpenAiImageOutputOptions.ValidateJson(parameters, streaming, edit: true, mask: hasMask);
         return request with { Parameters = parameters };
     }
     /// <summary>复制表单元数据，保持多图和 mask 的独立流身份/顺序；不检查像素、尺寸或编码。</summary>
@@ -63,6 +64,7 @@ internal static class OpenAiImageEditPayload
             }
         }
         if (streaming && !scalars.Contains("stream")) fields = [.. fields, new("stream", "true")];
+        OpenAiImageOutputOptions.ValidateMultipart(fields, streaming, request.Mask is not null);
         return request with { Images = Array.AsReadOnly(images), Mask = mask, Markup = markup, Fields = Array.AsReadOnly(fields) };
     }
     /// <summary>绑定实际模型，其余 JSON 值保留原生类型/数值，不注入默认 stream 或格式。</summary>

@@ -16,6 +16,8 @@ The [native API](https://console.volcengine.com/ark/region:cn-beijing/docs/image
 
 ## Initialization
 
+For Seedream 5.5 (`doubao-seedream-5-5-261028`), use synchronous generation. Single-image layer decomposition can return rich-text OCR in `data[].text_recognition` when `layer_decomposition_options.text_recognition` is enabled. An offline fixture covers the request and OCR metadata. Ark lists streaming and grouped generation as unavailable for 5.5. [Seedream 5.5 guide](https://console.volcengine.com/ark/region:cn-beijing/docs/seedream-5-5) · [Model capability matrix](https://docs.volcengine.com/docs/ark/image-generation-tutorial?lang=zh)
+
 ```csharp
 using Asgard.Loki;
 using Asgard.Loki.Image;

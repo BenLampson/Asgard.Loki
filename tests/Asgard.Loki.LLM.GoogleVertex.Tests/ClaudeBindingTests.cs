@@ -16,14 +16,18 @@ public sealed class ClaudeBindingTests
         await Assert.ThrowsAsync<ArgumentException>(() => new GoogleVertexLlmProvider(factory, source, timeProvider: clock).CreateAsync(input, ClaudeFixture.Context(), TestContext.Current.CancellationToken)); Assert.Equal(0, source.Calls); Assert.Empty(factory.Clients); Assert.Equal(0, handler.Calls);
     }
     /// <summary>版本由调用者显式选择，SDK 不把自定义版本降回默认。</summary>
-    [Theory] [InlineData(false)] [InlineData(true)]
-    public async Task MatchingCustomVersion_IsPreserved(bool supplied)
+    [Theory]
+    [InlineData(false, "vertex-explicit-version")]
+    [InlineData(false, "2026-10-21")]
+    [InlineData(true, "2026-10-21")]
+    public async Task MatchingCustomVersion_IsPreserved(bool supplied, string version)
     {
         var clock = new VertexClock(); var source = new VertexTokenSource(clock); using var handler = new StubHttpHandler(async (request, token) =>
         {
-            var expected = JsonNode.Parse(VertexFixture.Text("claude-wire"))!.AsObject(); expected["anthropic_version"] = "vertex-explicit-version"; Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(await request.Content!.ReadAsStringAsync(token)))); return ClaudeFixture.Reply();
-        }); var input = ClaudeFixture.Request(); if (supplied) input["anthropic_version"] = "vertex-explicit-version";
-        await new GoogleVertexLlmProvider(new VertexHttpFactory(handler), source, new() { ClaudeAnthropicVersion = "vertex-explicit-version" }, timeProvider: clock).CreateAsync(input, ClaudeFixture.Context(), TestContext.Current.CancellationToken); Assert.Equal(1, source.Calls); Assert.Equal(1, handler.Calls);
+            Assert.False(request.Headers.Contains("anthropic-version"));
+            var expected = JsonNode.Parse(VertexFixture.Text("claude-wire"))!.AsObject(); expected["anthropic_version"] = version; Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(await request.Content!.ReadAsStringAsync(token)))); return ClaudeFixture.Reply();
+        }); var input = ClaudeFixture.Request(); if (supplied) input["anthropic_version"] = version;
+        await new GoogleVertexLlmProvider(new VertexHttpFactory(handler), source, new() { ClaudeAnthropicVersion = version }, timeProvider: clock).CreateAsync(input, ClaudeFixture.Context(), TestContext.Current.CancellationToken); Assert.Equal(1, source.Calls); Assert.Equal(1, handler.Calls);
     }
     /// <summary>错误资源形式或 publisher 不能借用 Claude rawPredict 去调用其他协议。</summary>
     [Theory] [InlineData(VertexFixture.Resource)] [InlineData("projects/project-a/locations/global/endpoints/endpoint-123")]

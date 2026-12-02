@@ -39,13 +39,13 @@ Loki fits applications that want explicit control over model calls and provider 
 
 Use **.NET 10** and matching Loki package versions. Install `Asgard.Loki` plus the provider packages for your application; capability dependencies are resolved transitively.
 
-For the image quick start, install matching **1.2.0** packages:
+For the image quick start, install matching **1.3.0** packages:
 
 ```sh
 dotnet new console --framework net10.0 -n LokiDemo
 cd LokiDemo
-dotnet add package Asgard.Loki --version 1.2.0
-dotnet add package Asgard.Loki.Image.OpenAI --version 1.2.0
+dotnet add package Asgard.Loki --version 1.3.0
+dotnet add package Asgard.Loki.Image.OpenAI --version 1.3.0
 ```
 
 For LLM calls, choose a package such as `Asgard.Loki.LLM.OpenAI`, `Asgard.Loki.LLM.Anthropic`, `Asgard.Loki.LLM.Google` or `Asgard.Loki.LLM.Volcengine`, then follow [LLM setup](#initialize-llm). To build packages from source, see [Build and test](#build-and-test) and use `artifacts/packages` as a local NuGet source.
@@ -143,7 +143,7 @@ Audio, image and video uploads are model inputs. The provider-specific Ark asset
 | --- | --- | --- | --- |
 | LLM | `Asgard.Loki.LLM.Volcengine` | Ark Chat/Responses; fixed published Bot calls; explicit Coding Plan Chat/Responses | SSE |
 | LLM | `Asgard.Loki.LLM.OpenAI` | OpenAI Chat/Responses/Moderations; configured native text/FIM; explicit compaction, Responses WebSocket and independent Realtime | SSE; JSON compaction; native JSON WebSocket events |
-| LLM | `Asgard.Loki.LLM.Anthropic` | Native Claude Messages | SSE |
+| LLM | `Asgard.Loki.LLM.Anthropic` | Native Claude Messages, API versions `2023-06-01` (default) and `2026-10-21` | SSE |
 | LLM | `Asgard.Loki.LLM.Google` | Native Gemini generateContent | SSE |
 | LLM | `Asgard.Loki.LLM.Ollama` | Native Chat/generate JSON/NDJSON, native thinking/schema/tool history and prompt/context; explicit anonymous or Bearer identity | — |
 | LLM | `Asgard.Loki.LLM.Azure` | Native v1/dated Chat, Responses and text Completions JSON; explicit native Responses compaction and independent Realtime; api-key or borrowed external tokens | Native SSE with delayed filter/usage tails; native Realtime JSON WebSocket |
@@ -175,7 +175,7 @@ Audio, image and video uploads are model inputs. The provider-specific Ark asset
 | Image | `Asgard.Loki.Image.Replicate` | Native model predictions/JSON editing and explicit model-input upload; original prediction states/results | Caller-owned snapshots, no implicit polling/downloads; complete-result guard |
 | Image | `Asgard.Loki.Image.Zhipu` | Native v4 images/generations; original URL/Base64 aliases, content filtering, timestamps and metadata | Complete native JSON; no URL download or invented metadata |
 | Image | `Asgard.Loki.Image.Azure` | Native dated deployment-scoped JSON generation and multipart editing; complete original images/filtering/usage | Native generation/editing SSE; original image events, no synthetic streams |
-| Image | `Asgard.Loki.Image.Volcengine` | Native Ark generation/image inputs and omitted-prompt layers; independently signed Jimeng Visual CVProcess JSON | Native partial successes/failures and original summary SSE; single-image EOF |
+| Image | `Asgard.Loki.Image.Volcengine` | Native Ark generation and image inputs, Seedream 5.5 layer decomposition with OCR, independently signed Jimeng Visual CVProcess JSON | Ark SSE on supported models. Seedream 5.5 uses complete JSON |
 | Image | `Asgard.Loki.Image.Ali` | Native multimodal JSON / interleaved SSE; explicit modern and legacy image task submission | Caller-driven task GET; original text/image/usage/failures |
 | Image | `Asgard.Loki.Image.Google` | Native Gemini image generation/editing inputs; preserved inline images, signed parts and safety outcomes | Original native SSE and candidate terminal/usage metadata |
 | Image | `Asgard.Loki.Image.GoogleVertex` | Explicit Vertex project/Express resources and Bearer/API-Key authentication; original image parts and safety outcomes | Native Gemini JSON/SSE; terminal and usage preservation |
@@ -197,8 +197,8 @@ Audio, image and video uploads are model inputs. The provider-specific Ark asset
 | Video | `Asgard.Loki.Video.Ali` | DashScope native video-generation/image2video submission and task-query results | Caller-driven task snapshots |
 | Video | `Asgard.Loki.Video.Google` | Native Gemini Veo predictLongRunning, operation query and explicit output copy; previews retire 2026-10-22 | Caller-driven task snapshots/content |
 | Video | `Asgard.Loki.Video.GoogleVertex` | Native Vertex Veo prediction/query and Gemini Omni Interactions, borrowed tokens, GCS and inline results | Caller-driven task snapshots |
-| Video | `Asgard.Loki.Video.MiniMax` | Explicit native v1/v2 generation/query and v1 video-result metadata, original media/usage/errors | Caller-driven task snapshots/results |
-| Video | `Asgard.Loki.Video.Kling` | Native text2video/image2video submit/query, explicit API Key or AK/SK JWT, original task/video metadata | Caller-driven task snapshots |
+| Video | `Asgard.Loki.Video.MiniMax` | Native v1/v2 generation and query, including H3-Max and V2 wrapped or flat task results | Caller-driven task snapshots and v1 video-result metadata |
+| Video | `Asgard.Loki.Video.Kling` | Kling 4.0 text, image and omni video with API Key. Legacy text2video/image2video with API Key or AK/SK JWT | Caller-driven task snapshots |
 | Video | `Asgard.Loki.Video.Vidu` | Four explicit native generation operations and creations query, Token authentication, all original media/metadata | Caller-driven task snapshots |
 | Video | `Asgard.Loki.Video.XAI` | Native generation/edit/extension and one-shot query, original media/usage/moderation, explicit empty-202 HTTP snapshots | Caller-driven task snapshots |
 | Video | `Asgard.Loki.Video.Midjourney` | Explicit unofficial proxy video generation/extension and one-shot query, original codes, parent indices and all outputs | Caller-driven task snapshots |

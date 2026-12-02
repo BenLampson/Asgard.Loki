@@ -10,6 +10,16 @@ internal static class ResponseEnvelope
     internal static JsonObject Content(JsonObject source, LlmProtocol protocol, ConversionDocument doc)
     {
         var content = source.DeepClone().AsObject();
+        if (protocol == LlmProtocol.ClaudeMessages)
+        {
+            foreach (var field in new[] { "diagnostics", "stop_details", "container" })
+                if (content[field] is null) content.Remove(field);
+            if (content["content"] is JsonArray blocks)
+                foreach (var block in blocks.OfType<JsonObject>())
+                    if (block["type"]?.GetValue<string>() == "text" && block["citations"] is null or JsonArray { Count: 0 })
+                        block.Remove("citations");
+            return content;
+        }
         var fields = protocol switch
         {
             LlmProtocol.ChatCompletions => new[] { "system_fingerprint", "service_tier" },

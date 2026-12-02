@@ -8,7 +8,7 @@ using Asgard.Loki.Video.Kling.Internal;
 
 namespace Asgard.Loki.Video.Kling;
 
-/// <summary>可灵原生文生/图生视频完整目标，只执行显式提交与对应服务的单次查询。</summary>
+/// <summary>可灵原生视频完整目标，只执行显式提交与对应服务的单次查询。</summary>
 public sealed class KlingVideoAdapter : IVideoTaskAdapter
 {
     private readonly IHttpClientFactory _factory;
@@ -16,6 +16,7 @@ public sealed class KlingVideoAdapter : IVideoTaskAdapter
     private readonly Uri _root;
     private readonly string _model;
     private readonly string _path;
+    private readonly bool _modelInPath;
     private readonly KlingVideoAuthentication _authentication;
     private readonly string _apiKey;
     private readonly string _access;
@@ -42,9 +43,17 @@ public sealed class KlingVideoAdapter : IVideoTaskAdapter
             if (!string.IsNullOrEmpty(options.ApiKey) || options.AccessKeyId.Any(char.IsControl) || options.SecretAccessKey.Any(char.IsControl))
                 throw new ArgumentException("JWT 模式需独立 AK/SK，不能混合 API Key 或控制字符。", nameof(options));
         }
+        _modelInPath = options.Operation is KlingVideoOperation.TextToVideoByModel or KlingVideoOperation.ImageToVideoByModel or KlingVideoOperation.OmniVideoByModel;
+        if (_modelInPath && options.Authentication != KlingVideoAuthentication.ApiKey)
+            throw new ArgumentException("按模型路径提交的可灵接口要求 API Key。", nameof(options));
+        if (_modelInPath && (options.Model is "." or ".." || options.Model.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.' or '~'))))
+            throw new ArgumentException("可灵路径模型名必须是单个未保留字符组成的有效路径段。", nameof(options));
         _path = options.Operation switch
         {
             KlingVideoOperation.TextToVideo => "v1/videos/text2video", KlingVideoOperation.ImageToVideo => "v1/videos/image2video",
+            KlingVideoOperation.TextToVideoByModel => "text-to-video/" + options.Model,
+            KlingVideoOperation.ImageToVideoByModel => "image-to-video/" + options.Model,
+            KlingVideoOperation.OmniVideoByModel => "omni-video/" + options.Model,
             _ => throw new ArgumentOutOfRangeException(nameof(options), "可灵原生生成操作无效。")
         };
         ArgumentNullException.ThrowIfNull(options.BaseAddress);
@@ -73,15 +82,18 @@ public sealed class KlingVideoAdapter : IVideoTaskAdapter
     {
         ArgumentNullException.ThrowIfNull(request); cancellationToken.ThrowIfCancellationRequested(); var snapshot = request.Snapshot();
         if (snapshot.Parameters.ContainsKey("model_name")) throw new ArgumentException("原生 model_name 由完整目标固定，不能在正文参数中覆盖。", nameof(request));
-        snapshot.Parameters["model_name"] = _model; var body = JsonSerializer.SerializeToUtf8Bytes(snapshot.Parameters);
+        if (!_modelInPath) snapshot.Parameters["model_name"] = _model;
+        var body = JsonSerializer.SerializeToUtf8Bytes(snapshot.Parameters);
         if (body.Length > _requestLimit) throw new ArgumentException("可灵原生提交超过显式字节上限。", nameof(request));
         return SendAsync(HttpMethod.Post, _path, body, null, cancellationToken);
     }
     /// <inheritdoc />
     public Task<VideoTaskSnapshot> GetAsync(string taskId, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested(); KlingVideoJson.TaskId(taskId);
-        return SendAsync(HttpMethod.Get, _path + "/" + Uri.EscapeDataString(taskId), null, taskId, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        KlingVideoJson.TaskId(taskId, _modelInPath);
+        var path = (_modelInPath ? "tasks?task_ids=" : _path + "/") + Uri.EscapeDataString(taskId);
+        return SendAsync(HttpMethod.Get, path, null, taskId, cancellationToken);
     }
     /// <summary>每次显式调用产生一次原生认证，等待创建客户端后再次验证 JWT 时效，不重签重试。</summary>
     private async Task<VideoTaskSnapshot> SendAsync(HttpMethod method, string path, byte[]? body, string? expectedId, CancellationToken cancellationToken)
@@ -107,27 +119,8 @@ public sealed class KlingVideoAdapter : IVideoTaskAdapter
         var data = KlingVideoJson.Parse(bytes, contentType);
         if (!data.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.Number || !code.TryGetInt64(out var nativeCode)) throw new InvalidDataException("可灵结果缺少原生整数 code。");
         if (nativeCode != 0) throw new VideoUpstreamException("可灵返回原生 API 错误。", status, bytes, contentType);
-        if (!data.TryGetProperty("data", out var task) || task.ValueKind != JsonValueKind.Object) throw new InvalidDataException("可灵成功信封缺少原生 data 对象。");
-        var id = KlingVideoJson.RequiredText(task, "task_id");
-        try { KlingVideoJson.TaskId(id); } catch (ArgumentException error) { throw new InvalidDataException("可灵返回无效任务标识。", error); }
-        if (expectedId is not null && id != expectedId) throw new InvalidDataException("可灵查询返回了其他任务的结果。");
-        var hasStatus = task.TryGetProperty("task_status", out _);
-        if (!hasStatus && expectedId is not null) throw new InvalidDataException("可灵查询缺少原生任务状态。");
-        var nativeStatus = hasStatus ? KlingVideoJson.RequiredText(task, "task_status") : null;
-        var state = nativeStatus switch
-        {
-            null or "submitted" => VideoTaskState.Submitted, "processing" => VideoTaskState.Running, "succeed" => VideoTaskState.Succeeded,
-            "failed" => VideoTaskState.Failed, _ => VideoTaskState.Unknown
-        };
-        if (state == VideoTaskState.Succeeded)
-        {
-            if (!task.TryGetProperty("task_result", out var result) || result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("videos", out var videos)
-                || videos.ValueKind != JsonValueKind.Array || videos.GetArrayLength() == 0) throw new InvalidDataException("可灵成功任务缺少原生视频列表。");
-            foreach (var video in videos.EnumerateArray())
-            {
-                if (video.ValueKind != JsonValueKind.Object) throw new InvalidDataException("可灵视频结果必须是原生对象。"); _ = KlingVideoJson.RequiredText(video, "url");
-            }
-        }
-        cancellationToken.ThrowIfCancellationRequested(); return new(id, nativeStatus, state, data);
+        var snapshot = KlingTaskResult.Read(data, expectedId, _modelInPath);
+        cancellationToken.ThrowIfCancellationRequested();
+        return snapshot;
     }
 }

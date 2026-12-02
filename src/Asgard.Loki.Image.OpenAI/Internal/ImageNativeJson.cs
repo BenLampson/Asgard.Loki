@@ -17,6 +17,13 @@ internal static class ImageNativeJson
         Unique(root);
         if (!root.TryGetProperty("data", out var images) || images.ValueKind != JsonValueKind.Array || images.GetArrayLength() == 0)
             throw new InvalidDataException("原生图片结果缺少非空 data 数组。");
+        var media = root.TryGetProperty("output_format", out var format) && format.ValueKind == JsonValueKind.String
+            ? format.GetString() switch
+            {
+                "svg" => "image/svg+xml", "gif" => "image/gif", "png" => "image/png",
+                "jpeg" => "image/jpeg", "webp" => "image/webp", _ => null
+            } : null;
+        var nativeImages = media is null ? null : new List<GeneratedImage>();
         foreach (var image in images.EnumerateArray())
         {
             if (image.ValueKind != JsonValueKind.Object) throw new InvalidDataException("图片结果必须为对象。");
@@ -28,8 +35,9 @@ internal static class ImageNativeJson
                 if (name != "revised_prompt" && !string.IsNullOrWhiteSpace(value.GetString())) found = true;
             }
             if (!found) throw new InvalidDataException("图片结果缺少原生 b64_json/url。");
+            nativeImages?.Add(new GeneratedImage(image) { ContentType = media });
         }
-        return new(root, metadata) { RawResponse = new((int)response.StatusCode, body, response.Content.Headers.ContentType?.ToString()) };
+        return new(root, metadata, nativeImages) { RawResponse = new((int)response.StatusCode, body, response.Content.Headers.ContentType?.ToString()) };
     }
     /// <summary>拒绝重复成员和无效字符串，不按末值覆盖输入/成功/错误含义。</summary>
     internal static void Unique(JsonElement value)

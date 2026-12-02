@@ -7,6 +7,30 @@ namespace Asgard.Loki.LLM.Conversion.Tests;
 /// <summary>配置不能靠空值、预算猜测、未知字段或并行开关变成另一种请求语义。</summary>
 public sealed class GenerationSafetyTests
 {
+    /// <summary>目标声明具体思考等级后，Gemini XHIGH 按原值传递；超出声明的等级在允许损耗时也被拒绝。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GeminiXhigh_UsesDeclaredTargetEfforts(bool supported)
+    {
+        var request = ConversionFixtures.Request(LlmProtocol.ChatCompletions);
+        request["reasoning_effort"] = "xhigh";
+        var options = new LlmConversionOptions
+        {
+            AllowLoss = true,
+            TargetSettings = new() { AllowedReasoningEfforts = supported ? ["high", "xhigh"] : ["high"] }
+        };
+        if (!supported)
+        {
+            Assert.Throws<LlmConversionException>(() => LlmProtocolConverter.ConvertRequest(request,
+                LlmProtocol.ChatCompletions, LlmProtocol.Gemini, options));
+            return;
+        }
+        var result = LlmProtocolConverter.ConvertRequest(request, LlmProtocol.ChatCompletions, LlmProtocol.Gemini, options);
+        Assert.Equal("XHIGH", result.Data.GetProperty("generationConfig").GetProperty("thinkingConfig").GetProperty("thinkingLevel").GetString());
+        Assert.Empty(result.Diagnostics);
+    }
+
     /// <summary>畸形的原生结构必须明确失败，不接受隐式 false 或另一种 Schema 方言。</summary>
     [Theory]
     [InlineData(LlmProtocol.Gemini, """{"thinkingConfig":{"thinkingBudget":null}}""")]

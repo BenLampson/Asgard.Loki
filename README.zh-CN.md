@@ -37,13 +37,13 @@ Asgard.Loki 是面向 **.NET 10 / C# 14** 的模块化 AI SDK。通过一个 `Lo
 
 ## 安装
 
-使用 **.NET 10**，安装入口包及所需供应商包，能力依赖会自动传递。下面使用相同的 **1.2.0** 版本。
+使用 **.NET 10**，安装入口包及所需供应商包，能力依赖会自动传递。下面使用相同的 **1.3.0** 版本。
 
 ```sh
 dotnet new console --framework net10.0 -n LokiDemo
 cd LokiDemo
-dotnet add package Asgard.Loki --version 1.2.0
-dotnet add package Asgard.Loki.Image.OpenAI --version 1.2.0
+dotnet add package Asgard.Loki --version 1.3.0
+dotnet add package Asgard.Loki.Image.OpenAI --version 1.3.0
 ```
 
 接入 LLM 时，可选择 `Asgard.Loki.LLM.OpenAI`、`Asgard.Loki.LLM.Anthropic`、`Asgard.Loki.LLM.Google` 或 `Asgard.Loki.LLM.Volcengine` 等分包，然后按[LLM 示例](README.md#initialize-llm)初始化。也可[从源码构建](README.md#build-and-test)，将 `artifacts/packages` 作为本地 NuGet 源。
@@ -141,7 +141,7 @@ Loki 是嵌入应用的客户端类库，不包含模型微调或通用文件管
 | --- | --- | --- |
 | LLM | `Asgard.Loki.LLM.Volcengine` | 方舟 Chat Completions、Responses，JSON/SSE，响应链与完整 Session 目标绑定 |
 | LLM | `Asgard.Loki.LLM.OpenAI` | OpenAI Chat Completions、Responses，JSON/SSE；原生 Moderations 完整 JSON；显式原生 compaction（JSON）、Responses WebSocket 与独立 Realtime 原生事件 |
-| LLM | `Asgard.Loki.LLM.Anthropic` | Claude Messages 原生 JSON/SSE，保留工具、推理签名及未知字段 |
+| LLM | `Asgard.Loki.LLM.Anthropic` | Claude Messages 原生 JSON/SSE，支持默认版本 `2023-06-01` 和显式选择的 `2026-10-21`，保留工具、推理签名及未知字段 |
 | LLM | `Asgard.Loki.LLM.Google` | Gemini generateContent 原生 JSON/SSE，保留原生多模态与工具结构 |
 | LLM | `Asgard.Loki.LLM.Ollama` | 原生 Chat/generate JSON/NDJSON，保留工具关联、prompt/context、thinking、format；显式匿名或 Bearer 身份 |
 | LLM | `Asgard.Loki.LLM.MiniMax` | 原生 v2 Chat JSON/SSE，保留推理、工具关联、敏感标记和用量；原生 base_resp 错误及终态完整性 |
@@ -173,7 +173,7 @@ Loki 是嵌入应用的客户端类库，不包含模型微调或通用文件管
 | 图片 | `Asgard.Loki.Image.Replicate` | 原生模型预测／JSON 编辑与显式图片输入上传，完整保留原生状态和结果 · 调用者驱动快照；不自动轮询／下载，严格区分未完成与成功 |
 | 图片 | `Asgard.Loki.Image.Zhipu` | 智谱 v4 原生图片生成，保留图片字段别名、审核、时间戳和元数据 · 完整原生 JSON，不下载图片或补造元数据 |
 | 图片 | `Asgard.Loki.Image.Azure` | 原生日期版本部署路径；JSON 生成及 multipart 编辑；保留完整图片、过滤信息和用量 · 原生生成／编辑 SSE；保留逐图事件与整次编辑完成标志 |
-| 图片 | `Asgard.Loki.Image.Volcengine` | 原生方舟生成／图像输入和无提示词图层；独立即梦 Visual CVProcess 签名 JSON · 保留逐图成功／失败与汇总 SSE；支持单图原生 EOF |
+| 图片 | `Asgard.Loki.Image.Volcengine` | 方舟原生生成和图像输入，Seedream 5.5 支持同步拆层和 OCR，支持流式的方舟模型可使用 SSE；独立即梦 Visual CVProcess 签名 JSON |
 | 图片 | `Asgard.Loki.Image.Ali` | 原生多模态 JSON／图文 SSE；显式现代与旧版图片异步提交 · 单次任务查询，保留文本／图片／用量／失败 |
 | 图片 | `Asgard.Loki.Image.Google` | Gemini 原生图片生成／编辑输入；保留内联图片、签名与安全结果 · 原生 SSE、候选终态及用量元数据 |
 | 图片 | `Asgard.Loki.Image.GoogleVertex` | 显式 Vertex 项目／Express 资源及 Bearer／API Key 认证；保留图片与安全结果 · 原生 Gemini JSON／SSE，保留终态与用量 |
@@ -195,8 +195,8 @@ Loki 是嵌入应用的客户端类库，不包含模型微调或通用文件管
 | 视频 | `Asgard.Loki.Video.Ali` | 百炼万相原生 video-generation/image2video 提交与任务查询，完整目标绑定及原始结果 |
 | 视频 | `Asgard.Loki.Video.Google` | Gemini Veo 原生长操作提交、查询与显式结果复制；预览模型公告于 2026-10-22 下线 |
 | 视频 | `Asgard.Loki.Video.GoogleVertex` | Vertex Veo 和 Gemini Omni Interactions 原生提交/单次查询、借用令牌、原始 GCS 与内联结果 |
-| 视频 | `Asgard.Loki.Video.MiniMax` | MiniMax 原生 v1/v2 显式提交/查询、v1 视频结果元数据，保留媒体、用量和错误 |
-| 视频 | `Asgard.Loki.Video.Kling` | 可灵原生文生/图生视频提交与对应服务查询，显式 API Key 或 AK/SK JWT，保留完整原生结果 |
+| 视频 | `Asgard.Loki.Video.MiniMax` | 原生 v1/v2 视频提交与查询，支持 H3-Max、v2 默认及 flat 任务结果，保留 v1 视频结果元数据 |
+| 视频 | `Asgard.Loki.Video.Kling` | 可灵 4.0 文生、图生和全能参考视频使用 API Key 提交和查询。旧版文生、图生接口支持 API Key 或 AK/SK JWT |
 | 视频 | `Asgard.Loki.Video.Vidu` | 显式文生/图生/首尾帧/参考生视频与 creations 查询，原生 Token 鉴权，保留全部结果及元数据 |
 | 视频 | `Asgard.Loki.Video.XAI` | xAI 原生生成/编辑/延长与单次查询，原始媒体、审核和用量，明确保留空正文 202 |
 | 视频 | `Asgard.Loki.Video.Midjourney` | 明确配置的非官方代理视频生成/延长与单次查询，保留原生码、父任务索引及全部视频结果 |

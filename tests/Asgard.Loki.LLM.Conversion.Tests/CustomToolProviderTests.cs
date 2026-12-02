@@ -31,7 +31,15 @@ public sealed class CustomToolProviderTests
                 Assert.DoesNotContain(previous, wire.ToJsonString());
                 Assert.Contains("new_custom", wire.ToJsonString()); Assert.Contains("new_plain", wire.ToJsonString());
                 if (target == LlmProtocol.Gemini)
-                    Assert.Equal("arbitrary text", wire["contents"]![3]!["parts"]![0]!["functionResponse"]!["response"]!["output"]!.GetValue<string>());
+                {
+                    var turns = wire["contents"]!.AsArray();
+                    Assert.Equal(4, turns.Count);
+                    var results = turns[2]!["parts"]!.AsArray();
+                    Assert.Equal(2, results.Count);
+                    Assert.Equal("new_custom", results[0]!["functionResponse"]!["id"]!.GetValue<string>());
+                    Assert.Equal("arbitrary text", results[0]!["functionResponse"]!["response"]!["output"]!.GetValue<string>());
+                    Assert.Equal("new_plain", results[1]!["functionResponse"]!["id"]!.GetValue<string>());
+                }
             }
             upstream = CustomToolFixtures.Bind(CustomToolFixtures.Response(target), name);
             if (previous is not null) upstream = CustomToolFixtures.Parse(upstream.ToJsonString().Replace("new_custom", "second_custom", StringComparison.Ordinal).Replace("new_plain", "second_plain", StringComparison.Ordinal));

@@ -21,8 +21,9 @@ internal static class ArkFixture
         var parameters = JsonNode.Parse(Part("requests")[index].GetRawText())!.AsObject(); parameters.Remove("model");
         return new() { PublicModel = "pictures", Parameters = parameters };
     }
-    internal static VolcengineImageOptions Options(int maximum = 64 * 1024 * 1024, int requestLimit = 32 * 1024 * 1024, string key = "fixture-ark-image-secret")
-        => new() { Id = "ark-test", Model = "fixture-endpoint-model", ApiKey = key, BaseAddress = new("https://ark-images.example.invalid/prefix/api/v3/"),
+    internal static VolcengineImageOptions Options(int maximum = 64 * 1024 * 1024, int requestLimit = 32 * 1024 * 1024,
+        string key = "fixture-ark-image-secret", string model = "fixture-endpoint-model")
+        => new() { Id = "ark-test", Model = model, ApiKey = key, BaseAddress = new("https://ark-images.example.invalid/prefix/api/v3/"),
             HttpClientName = "ark-image-test", MaxResponseBytes = maximum, MaxRequestBytes = requestLimit };
     internal static ILokiClient Build(IHttpClientFactory factory) => new LokiClientBuilder().AddImage(new()
     { Routes = [new() { Model = "pictures", Targets = [new VolcengineImageAdapter(factory, Options())] }] }).Build();

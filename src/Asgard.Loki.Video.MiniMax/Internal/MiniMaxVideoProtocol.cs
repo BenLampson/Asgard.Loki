@@ -7,9 +7,10 @@ namespace Asgard.Loki.Video.MiniMax.Internal;
 internal static class MiniMaxVideoProtocol
 {
     /// <summary>v1 必须带 base_resp；v2 可以省略，但显式错误仍完整保留给调用异常。</summary>
-    internal static bool HasApiError(JsonElement data, bool requireBase)
+    internal static bool HasApiError(JsonElement data, bool requireBase, bool allowFlatTask = false)
     {
-        if (data.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null) return true;
+        if (data.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null
+            && !(allowFlatTask && IsFlatTask(data))) return true;
         if (!data.TryGetProperty("base_resp", out var response))
         {
             if (requireBase) throw new InvalidDataException("MiniMax v1 结果缺少原生 base_resp。"); return false;
@@ -18,6 +19,12 @@ internal static class MiniMaxVideoProtocol
             throw new InvalidDataException("MiniMax 原生 base_resp.status_code 无效。");
         return value != 0;
     }
+    /// <summary>flat 查询中的 error 属于带有原生身份和状态的任务；显式 API 错误信封仍按上游异常处理。</summary>
+    private static bool IsFlatTask(JsonElement data) =>
+        !data.TryGetProperty("task", out _)
+        && !(data.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "error")
+        && data.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+        && data.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String;
     /// <summary>原生提交确认没有状态时只表示已接受，不合成排队、成功或结果。</summary>
     internal static VideoTaskSnapshot Submit(JsonElement data)
     {
@@ -28,7 +35,8 @@ internal static class MiniMaxVideoProtocol
     internal static VideoTaskSnapshot Query(JsonElement data, MiniMaxVideoApiVersion version, string expectedId)
     {
         var task = data;
-        if (version == MiniMaxVideoApiVersion.V2 && (!data.TryGetProperty("task", out task) || task.ValueKind != JsonValueKind.Object)) throw new InvalidDataException("MiniMax v2 查询缺少原生 task 对象。");
+        if (version == MiniMaxVideoApiVersion.V2 && data.TryGetProperty("task", out var nested))
+            task = nested.ValueKind == JsonValueKind.Object ? nested : throw new InvalidDataException("MiniMax v2 查询的 task 必须是原生对象。");
         var id = MiniMaxVideoHttp.RequiredText(task, version == MiniMaxVideoApiVersion.V1 ? "task_id" : "id"); ValidateReturnedId(id);
         if (id != expectedId) throw new InvalidDataException("MiniMax 返回了其他任务的结果。");
         var status = MiniMaxVideoHttp.RequiredText(task, "status");
@@ -44,6 +52,8 @@ internal static class MiniMaxVideoProtocol
         if (state == VideoTaskState.Succeeded)
         {
             if (version == MiniMaxVideoApiVersion.V1) _ = FileId(task);
+            else if (task.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("MiniMax v2 成功任务同时包含非空原生错误。");
             else if (!task.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Object) throw new InvalidDataException("MiniMax v2 成功任务缺少原生 content 对象。");
             else _ = MiniMaxVideoHttp.RequiredText(content, "url");
         }

@@ -27,6 +27,7 @@ internal static class OpenAiImageGenerationPayload
             if (!streaming && value.ValueKind == JsonValueKind.True) throw new NotSupportedException("stream=true 必须使用原生生成流式入口。");
         }
         if (streaming && !fields.ContainsKey("stream")) fields.Add("stream", JsonSerializer.SerializeToElement(true));
+        OpenAiImageOutputOptions.ValidateJson(fields, streaming, edit: false);
         return request with { Parameters = fields };
     }
     /// <summary>绑定实际模型并原样写出其余字段，不注入原生非流式默认值。</summary>

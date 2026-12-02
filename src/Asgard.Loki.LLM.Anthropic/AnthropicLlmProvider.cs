@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -44,17 +43,11 @@ public sealed partial class AnthropicLlmProvider : IClaudeMessagesAdapter, ILlmC
     /// <inheritdoc />
     public async Task<ClaudeMessage> CreateAsync(JsonObject request, LlmAdapterContext context, CancellationToken cancellationToken = default)
         => new(await SendAsync(request, context, cancellationToken).ConfigureAwait(false), context.Metadata);
-    /// <inheritdoc />
-    public async IAsyncEnumerable<ClaudeMessageEvent> StreamAsync(JsonObject request, LlmAdapterContext context,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        await foreach (var frame in StreamFramesAsync(request, context, cancellationToken).ConfigureAwait(false))
-            yield return new ClaudeMessageEvent(AnthropicHttpJson.Parse(Encoding.UTF8.GetBytes(frame.Data)), context.Metadata, frame.EventName, frame.EventId, frame.RetryMilliseconds);
-    }
     /// <summary>从完整目标构造原生操作与唯一认证；默认路径仍为 messages，正文只属于本次请求。</summary>
     private HttpRequestMessage Request(JsonObject payload, LlmAdapterContext context, bool stream, out AnthropicConfiguredHttpCall? configured)
     {
         ArgumentNullException.ThrowIfNull(payload); ArgumentNullException.ThrowIfNull(context); AnthropicHttpJson.Input(payload);
+        AnthropicMessagesContract.Validate(payload, _apiVersion, stream);
         var root = context.Target.BaseAddress;
         if (!root.IsAbsoluteUri || root.Scheme is not ("http" or "https") || root.UserInfo.Length != 0 || root.Query.Length != 0 || root.Fragment.Length != 0)
             throw new ArgumentException("Claude 根地址必须是没有凭据、查询或片段的 HTTP(S) 地址。", nameof(context));

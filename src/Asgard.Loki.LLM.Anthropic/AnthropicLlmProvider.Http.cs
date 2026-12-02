@@ -31,14 +31,20 @@ public sealed partial class AnthropicLlmProvider
         token.ThrowIfCancellationRequested(); configured?.Verify(actual); return result;
     }
     /// <summary>原始消息/内容关联由本供应商维护；未知尾帧保留但不能掩盖错误或截断。</summary>
-    private async IAsyncEnumerable<SseFrame> StreamFramesAsync(JsonObject payload, LlmAdapterContext context, [EnumeratorCancellation] CancellationToken token)
+    public async IAsyncEnumerable<ClaudeMessageEvent> StreamAsync(JsonObject request, LlmAdapterContext context,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        token.ThrowIfCancellationRequested(); List<SseFrame> pending = []; var state = new AnthropicStreamState(_options.MaximumTrackedContentBlocks); HttpResponseMessage? actual = null; AnthropicConfiguredHttpCall? configured;
-        using (var request = Request(payload, context, true, out configured))
+        var token = cancellationToken;
+        token.ThrowIfCancellationRequested();
+        List<ClaudeMessageEvent> pending = [];
+        var state = new AnthropicStreamState(_options.MaximumTrackedContentBlocks);
+        HttpResponseMessage? actual = null;
+        AnthropicConfiguredHttpCall? configured;
+        using (var httpRequest = Request(request, context, true, out configured))
         using (var client = _factory.CreateClient(_clientName))
         {
-            if (configured is null) { ValidateDefaults(client); request.Headers.Accept.Add(new("text/event-stream")); } else configured.BeforeSend(client); token.ThrowIfCancellationRequested();
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (configured is null) { ValidateDefaults(client); httpRequest.Headers.Accept.Add(new("text/event-stream")); } else configured.BeforeSend(client); token.ThrowIfCancellationRequested();
+            using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             actual = response; configured?.Verify(response);
             await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode || !string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
@@ -49,12 +55,21 @@ public sealed partial class AnthropicLlmProvider
             using var bounded = new AnthropicHttpReadStream(source, _options.MaximumBodyBytes, response.Content.Headers.ContentLength);
             await foreach (var frame in SseReader.ReadAsync(bounded, token, strictUtf8: true).ConfigureAwait(false))
             {
-                token.ThrowIfCancellationRequested(); configured?.Verify(response); var data = AnthropicHttpJson.Parse(Encoding.UTF8.GetBytes(frame.Data));
+                token.ThrowIfCancellationRequested();
+                configured?.Verify(response);
+                var bytes = Encoding.UTF8.GetBytes(frame.Data);
+                var data = AnthropicHttpJson.Parse(bytes);
                 if (data.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Claude SSE 事件必须是原生 JSON 对象。");
-                if (state.Finishing && AnthropicStreamState.Type(data, frame.EventName) == "error") throw Error("Claude 在可能终态后返回错误。", response, Encoding.UTF8.GetBytes(frame.Data), configured is not null);
+                if (state.Finishing && AnthropicStreamState.Type(data, frame.EventName) == "error")
+                    throw Error("Claude 在可能终态后返回错误。", response, bytes, configured is not null);
                 state.Observe(data, frame.EventName);
-                if (state.Finishing) { if (pending.Count >= _options.MaximumBufferedTerminalEvents) throw new InvalidDataException("Claude 终态尾部暂存数量超限。"); pending.Add(frame); }
-                else yield return frame;
+                var item = new ClaudeMessageEvent(data, context.Metadata, frame.EventName, frame.EventId, frame.RetryMilliseconds);
+                if (state.Finishing)
+                {
+                    if (pending.Count >= _options.MaximumBufferedTerminalEvents) throw new InvalidDataException("Claude 终态尾部暂存数量超限。");
+                    pending.Add(item);
+                }
+                else yield return item;
             }
             state.Complete();
         }

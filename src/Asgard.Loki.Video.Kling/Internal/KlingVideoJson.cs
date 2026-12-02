@@ -10,11 +10,11 @@ internal static class KlingVideoJson
     private static readonly UTF8Encoding Utf8 = new(false, true);
     /// <summary>拒绝有损编码，不改变原生标识或内容。</summary>
     internal static void Text(string value) => _ = Utf8.GetByteCount(value);
-    /// <summary>任务 ID 作为单独路径段发送，拒绝可被 URI 规范化的跳转标识。</summary>
-    internal static void TaskId(string value)
+    /// <summary>校验单次任务标识，按列表查询时拒绝会拆出第二个任务的分隔符。</summary>
+    internal static void TaskId(string value, bool usesListQuery)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value); Text(value);
-        if (value is "." or ".." || value.Any(char.IsControl)) throw new ArgumentException("可灵任务标识无效。");
+        if (value is "." or ".." || value.Any(char.IsControl) || (usesListQuery && value.Contains(','))) throw new ArgumentException("可灵任务标识无效。");
     }
     /// <summary>严格校验整个原生 JSON，包括未知成员、重复字段和字符串转义。</summary>
     internal static JsonElement Parse(byte[] bytes, string? contentType)
