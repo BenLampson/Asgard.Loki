@@ -20,7 +20,7 @@ The default named HTTP client is `Asgard.Loki.Image.OpenAI`. Disable generation 
 
 Local tests verify request/response and SSE behavior. No live image generation or provider entitlement check is performed by those tests.
 
-For supported GPT Image 2.6 targets, use native JSON `Parameters` for `complexity`, `output_format`, `svg`, `frame_count` and `frame_duration_ms`. SVG is a generation option; GIF is available in generation or edits. Use the complete JSON calls for SVG/GIF, with frame settings only for GIF. Returned `b64_json` decodes to the original bytes; save SVG or GIF with the corresponding extension. Model access and parameter combinations follow the [official Image API guide](https://developers.openai.com/api/docs/guides/image-generation).
+For supported GPT Image 2.6 targets, use native `Parameters` for `complexity`, `output_format`, `svg`, `frame_count` and `frame_duration_ms`. SVG is generation-only and supports one image; if selecting an SVG author, use `svg.model` and optional `svg.reasoning.effort`. GIF is available in generation and edits. Frame settings require an explicit `output_format` of `gif`, and `svg` author settings require an explicit `output_format` of `svg`. Omit the edit mask for GIF. Both formats require nonstreaming calls without `partial_images` or `output_compression`. Use PNG or WebP when requesting a transparent background. The SDK rejects known incompatible combinations before HTTP. Returned `b64_json` decodes to the original bytes, and a known format reported by the upstream is exposed as the image's `ContentType`. Model access and remaining parameter constraints follow the [official Image API guide](https://developers.openai.com/api/docs/guides/image-generation).
 
 ## Native image editing
 

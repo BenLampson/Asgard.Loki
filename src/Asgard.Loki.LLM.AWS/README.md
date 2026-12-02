@@ -75,6 +75,8 @@ Selected Authorization/host/date/payload-hash and selected Session Token overrid
 
 The provider sends `POST model/{escaped-model}/invoke` with JSON Accept/Content-Type. It removes SDK `model`/`stream` body routing fields and adds the selected `anthropic_version` (default `bedrock-2023-05-31`); a conflicting caller-supplied version fails before credentials are acquired. All other native messages/system/tools/result IDs, signed/redacted thinking, native beta/schema/cache/usage fields and unknown values remain unchanged. No default token budget, history replay, tool execution or cross-protocol conversion is injected. Retaining a field is a transport guarantee, not proof that every Bedrock model accepts it.
 
+For Claude 4.7 and later on Bedrock Runtime, set `AwsLlmOptions.ClaudeAnthropicVersion = "2026-10-21"` to send that literal in the InvokeModel body. For Claude 4.6 and earlier, keep the deployment's existing version. The provider rejects an inherited HTTP `anthropic-version` header on Runtime native operations. [Claude API versions](https://platform.claude.com/docs/en/api/versioning) · [Bedrock Runtime](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy)
+
 `MaximumBodyBytes` defaults to 32 MiB for complete/error response bytes. Strict original Unicode/UTF-8, duplicate properties, JSON escapes, Content-Length, normal EOF and response/client disposal are checked before publishing success, followed by final cancellation. HTTP and native root errors retain status and original body. EventStream remains rejected as a complete JSON representation; the separate native stream method below decodes its binary frames. No ordinary SSE is substituted for AWS binary framing.
 
 ## Native binary EventStream
@@ -206,6 +208,8 @@ The [Anthropic provider](../Asgard.Loki.LLM.Anthropic/README.md#bedrock-messages
 ## Explicit Mantle SigV4 Messages
 
 `AwsMantleLlmProvider` implements the existing `IClaudeMessagesAdapter` and supports only `LlmCredential.External`. It is separate from `AwsLlmProvider`: Mantle uses native Messages JSON/SSE and the fixed signing service **`bedrock-mantle`**. Runtime InvokeModel/Converse continue using `bedrock` with their existing request shapes, identities and signatures. Neither provider switches API by model name or failure.
+
+Set `AwsMantleLlmOptions.AnthropicVersion = "2026-10-21"` to sign and send the HTTP version header for a supported Mantle model. The default header value is `2023-06-01`. The request carries the actual model in JSON. Version placement for both transports is verified with substitute HTTP handlers. [Claude on Bedrock Mantle](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock)
 
 ```csharp
 var mantle = new AwsMantleLlmProvider(httpFactory, credentialSource,

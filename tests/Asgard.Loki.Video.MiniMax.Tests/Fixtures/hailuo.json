@@ -32,6 +32,21 @@
       "version": "V1",
       "wire_request": { "model": "S2V-01", "prompt": "Keep the fictional subject on the lake.", "subject_reference": [{ "type": "character", "image": ["https://media.invalid/subject.png"] }], "Future": { "large": 9007199254740993, "Case": false } },
       "response": { "task_id": "hailuo-v1-01", "base_resp": { "status_code": 0, "status_msg": "success" } }
+    },
+    {
+      "version": "V2",
+      "wire_request": {
+        "model": "MiniMax-H3-Max",
+        "content": [{ "type": "text", "text": "A folded paper boat drifts under a bridge." }],
+        "duration": 5, "resolution": "768P", "ratio": "16:9",
+        "extra": { "prompt_expansion_mode": "balanced" }, "generate_audio": false
+      },
+      "response": { "task_id": "hailuo-v2-01" },
+      "query_response": {
+        "task": { "id": "hailuo-v2-01", "model": "MiniMax-H3-Max", "status": "succeeded",
+          "content": { "url": "https://cdn.invalid/boat-768p.mp4" }, "duration": 5, "resolution": "768P",
+          "usage": { "total_seconds": 5, "output_seconds": 5 } }
+      }
     }
   ],
   "v1_queries": [

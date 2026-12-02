@@ -21,4 +21,13 @@ public sealed record LlmConversionTargetSettings
     public bool? SupportsParallelToolControl { get; init; }
     /// <summary>false 拒绝显式 summary/display/includeThoughts 控制字段，包括 null/false。</summary>
     public bool? SupportsReasoningOutputControl { get; init; }
+    /// <summary>false 声明 Claude/Gemini 转换目标不接受末尾助手预填；仅明确允许损耗时可省略 Responses 的纯文本尾部。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsAssistantPrefill { get; init; }
+    /// <summary>允许将 Responses 的非对象工具输出字符串原样放入 Gemini functionResponse.response.output。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WrapGeminiToolOutputText { get; init; }
+    /// <summary>Gemini 转换目标要求在当前工具轮回放原生思考签名时，在发请求前拒绝跨协议续轮。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresGeminiToolThoughtSignatures { get; init; }
 }

@@ -10,6 +10,23 @@ namespace Asgard.Loki.Video.MiniMax.Tests;
 /// <summary>原生响应、结果关联、传输上限、资源释放和最终取消的离线边界。</summary>
 public sealed class MiniMaxVideoBoundaryTests
 {
+    /// <summary>根对象同样必须匹配原始任务 ID 且带有成功视频；独立 API 错误优先于任务状态。</summary>
+    [Theory]
+    [InlineData("""{"id":"foreign","status":"failed","error":{"message":"fixture"}}""", false)]
+    [InlineData("""{"id":"one","status":"succeeded","content":{}}""", false)]
+    [InlineData("""{"id":"one","status":"succeeded","content":{"url":"https://media.invalid/v"},"error":{"code":"bad","message":"failed"}}""", false)]
+    [InlineData("""{"task":{"id":"one","status":"succeeded","content":{"url":"https://media.invalid/v"},"error":{"code":"bad","message":"failed"}}}""", false)]
+    [InlineData("""{"id":"one","status":"failed","type":"error","error":{"type":"bad_request_error"}}""", true)]
+    [InlineData("""{"error":{"type":"bad_request_error"}}""", true)]
+    public async Task V2Query_ValidatesIdentityOutputAndApiErrors(string body, bool apiError)
+    {
+        using var handler = new StubHttpHandler((_, _) => Task.FromResult(Json(body)));
+        var adapter = new MiniMaxVideoAdapter(new StubHttpClientFactory(handler), Options(MiniMaxVideoApiVersion.V2));
+        var failure = await Record.ExceptionAsync(() => adapter.GetAsync("one", TestContext.Current.CancellationToken));
+        if (apiError) Assert.IsType<VideoUpstreamException>(failure);
+        else Assert.IsType<InvalidDataException>(failure);
+        Assert.Equal(1, handler.Calls);
+    }
     /// <summary>缺失身份、错误信封或不完整成功都不能变成可用任务。</summary>
     [Theory] [InlineData(MiniMaxVideoApiVersion.V1, "id")] [InlineData(MiniMaxVideoApiVersion.V1, "status")]
     [InlineData(MiniMaxVideoApiVersion.V1, "foreign")] [InlineData(MiniMaxVideoApiVersion.V1, "output")] [InlineData(MiniMaxVideoApiVersion.V1, "base")]

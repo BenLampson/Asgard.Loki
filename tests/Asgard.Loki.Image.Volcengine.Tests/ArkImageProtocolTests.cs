@@ -8,6 +8,42 @@ namespace Asgard.Loki.Image.Volcengine.Tests;
 /// <summary>对完整独立原生请求/响应验证，无真实供应商、图片下载或像素处理。</summary>
 public sealed class ArkImageProtocolTests
 {
+    /// <summary>5.5 单图拆层请求允许省略提示词，文字图层的坐标、文本样式和堆叠顺序保留。</summary>
+    [Fact]
+    public async Task Seedream55_DecomposesSingleImageWithOcrMetadata()
+    {
+        const string model = "doubao-seedream-5-5-261028";
+        using var response = JsonDocument.Parse("""
+            {"model":"doubao-seedream-5-5-261028","data":[
+              {"url":"https://media.invalid/base.png","z_index":0},
+              {"url":"https://media.invalid/title.png","z_index":1,"background":"transparent",
+               "text_recognition":{"text":"Hello","lines":[{"bounding_box":{"absolute":[10,20,30,40],"normalized":[5,10,15,20]},
+                 "runs":[{"text":"Hello","style":{"foreground_color":"#193366","bold":true}}]}]}}
+            ]}
+            """);
+        using var factory = new ArkTestFactory { OnSend = async (message, token) =>
+        {
+            Target(message);
+            using var body = JsonDocument.Parse(await message.Content!.ReadAsByteArrayAsync(token));
+            var root = body.RootElement;
+            Assert.Equal(model, root.GetProperty("model").GetString());
+            Assert.Equal("https://media.invalid/poster.png", root.GetProperty("image").GetString());
+            Assert.True(root.GetProperty("layer_decomposition").GetBoolean());
+            Assert.True(root.GetProperty("layer_decomposition_options").GetProperty("text_recognition").GetBoolean());
+            Assert.False(root.TryGetProperty("prompt", out _));
+            Assert.False(root.TryGetProperty("stream", out _));
+            return ArkFixture.Json(response.RootElement);
+        } };
+        var adapter = new VolcengineImageAdapter(factory, ArkFixture.Options(model: model));
+        var parameters = JsonNode.Parse("""
+            {"image":"https://media.invalid/poster.png","layer_decomposition":true,
+             "layer_decomposition_options":{"text_recognition":true,"max_images":4},"output_format":"png","response_format":"url"}
+            """)!.AsObject();
+        var result = await adapter.GenerateNativeAsync(new() { PublicModel = "pictures", Parameters = parameters }, TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.Images.Count);
+        Assert.True(JsonElement.DeepEquals(response.RootElement.GetProperty("data")[1], result.Images[1].Data));
+        Assert.Equal(1, factory.Calls);
+    }
     /// <summary>原生 image 形状、无提示词图层拆分、未知字段和固定 model 原样编码。</summary>
     [Theory] [InlineData(0, "success")] [InlineData(1, "mixed_result")] [InlineData(3, "layer_result")]
     public async Task NativeJson_MatchesFullWireAndOriginalResult(int index, string resultName)

@@ -47,12 +47,14 @@ internal static class ToolErrorMapping
     internal static JsonObject GeminiResponse(JsonObject result, JsonNode output, ConversionDocument doc)
     {
         if (IsError(result) && doc.ToolErrorFormat == LlmToolErrorFormat.GeminiErrorText) return new() { ["error"] = Text(output) };
+        var text = Text(output);
         JsonObject? response;
-        try { response = JsonNode.Parse(Text(output), documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject; }
-        catch (JsonException) when (IsError(result)) { Format(); throw; }
+        try { response = JsonNode.Parse(text, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject; }
+        catch (JsonException) { response = null; }
         if (response is null)
         {
             if (IsError(result)) Format();
+            if (doc.WrapGeminiToolOutputText) return new() { ["output"] = text };
             throw new LlmConversionException([new("tool_result_object_required", "$tool_result", "Gemini 工具结果必须是 JSON 对象，SDK 不隐式包装文本。")]);
         }
         if (IsError(result)) { if (!response.ContainsKey("error") || response["error"] is null) Format(); _ = ToolErrorContent.Json(response, doc.MaxToolErrorBytes); }

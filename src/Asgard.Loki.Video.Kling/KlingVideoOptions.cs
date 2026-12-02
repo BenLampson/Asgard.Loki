@@ -7,7 +7,7 @@ public sealed class KlingVideoOptions
 {
     /// <summary>完整目标稳定标识。</summary>
     public string Id { get; init; } = "kling-video";
-    /// <summary>实际原生 model_name，不指定默认型号或服务端模型目录。</summary>
+    /// <summary>实际模型，旧协议写入 model_name，按模型路径提交时用作一个路径段。</summary>
     public required string Model { get; init; }
     /// <summary>固定原生提交与查询操作。</summary>
     public required KlingVideoOperation Operation { get; init; }

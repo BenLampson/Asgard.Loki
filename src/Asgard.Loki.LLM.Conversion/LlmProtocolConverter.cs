@@ -12,9 +12,18 @@ public static class LlmProtocolConverter
         var captured = ConversionOptionsSnapshot.Capture(options);
         Validate(request, from, to, captured);
         if (from == to) return new(request, request, [], new(from, to, captured));
+        if (from == LlmProtocol.ClaudeMessages && request["compaction"] is not null)
+            throw new LlmConversionException([new("compaction_not_representable", "$.compaction",
+                "Claude 按需压缩请求返回原生压缩块，不能转换为普通生成请求。")]);
+        if (from == LlmProtocol.ClaudeMessages && request["max_tokens"] is { } limit && ConversionJson.Number(limit) == 0)
+            throw new LlmConversionException([new("cache_prewarm_not_representable", "$.max_tokens",
+                "Claude 零输出缓存预热需要原生 Messages 调用。")]);
         if (from == LlmProtocol.BedrockConverse && ConverseTextConversion.IsText(to))
             throw new NotSupportedException("此阶段只实现文本请求到 Converse，不声明反向 SDK 调用已具备原生指标。");
         if (BedrockConversion.IsBedrock(from)) return BedrockConversion.Request(request, from, to, captured);
+        if (from == LlmProtocol.ClaudeMessages && request.ContainsKey("thread"))
+            throw new LlmConversionException([new("unsupported_continuation", "$.thread",
+                "Claude 消息线程由原生服务保存，跨协议转换不能创建线程或继承其历史。")]);
         if (request["previous_response_id"] is not null || request.ContainsKey("store") || request.ContainsKey("background"))
             throw new LlmConversionException([new("unsupported_continuation", "$", "跨协议转换不能继承响应链或持久化执行语义。")]);
         if (to == LlmProtocol.BedrockConverse) return ConverseTextConversion.Request(request, from, captured);
@@ -26,7 +35,9 @@ public static class LlmProtocolConverter
         var doc = RequestReader.Read(prepared, from, to, captured);
         doc.Diagnostics.AddRange(toolDiagnostics);
         doc.Diagnostics.AddRange(searchOutputDiagnostics);
+        AssistantPrefillPolicy.Apply(doc, from, to, captured);
         var target = RequestWriter.Write(doc, to, captured);
+        if (to == LlmProtocol.Gemini) GeminiToolHistoryPolicy.Apply(target, from, captured.TargetSettings);
         HostedSearchCodec.Write(target, search, to, captured, doc);
         ConversionJson.Copy(request, "stream", target, "stream");
         if (candidateCount is { } count) target["n"] = count;

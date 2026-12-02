@@ -28,7 +28,7 @@ internal sealed partial class SourceStream
             case "message_start":
                 if (_claudeStarted) throw new InvalidDataException("Claude message_start 重复。");
                 _claudeStarted = true;
-                var message = Object(data["message"]); Identity(message, "id", "model");
+                var message = ResponseEnvelope.Content(Object(data["message"]), protocol, Document); Identity(message, "id", "model");
                 Check(message, Document, "$event.message", "id", "type", "role", "model", "content", "stop_reason", "stop_sequence", "usage");
                 if (Text(message["type"]) != "message" || Text(message["role"]) != "assistant" || Array(message["content"]).Count != 0)
                     throw new InvalidDataException("Claude message_start 结构无效。");
@@ -41,7 +41,12 @@ internal sealed partial class SourceStream
                 if (sourceIndex < 0 || !_claudeSeen.Add(sourceIndex) || _claudeOpen.Count != 0 || sourceIndex != _claudeSeen.Count - 1)
                     throw new InvalidDataException("Claude 内容块索引重复、无序或上一个内容块未关闭。");
                 _claudeOpen.Add(sourceIndex, blockType);
-                if (blockType == "text") { Check(content, Document, "$event.content_block", "type", "text"); TextDelta(key, Text(content["text"]), changes); }
+                if (blockType == "text")
+                {
+                    Check(content, Document, "$event.content_block", "type", "text", "citations");
+                    if (content["citations"] is not (null or JsonArray { Count: 0 })) Loss(Document, "$event.content_block.citations");
+                    TextDelta(key, Text(content["text"]), changes);
+                }
                 else if (blockType == "tool_use")
                 {
                     Check(content, Document, "$event.content_block", "type", "id", "name", "input");
@@ -49,8 +54,8 @@ internal sealed partial class SourceStream
                     block["id"] = Text(content["id"]); block["name"] = Text(content["name"]);
                     if (Object(content["input"]).Count != 0) SetArguments(index, content["input"]!.ToJsonString());
                 }
-                else if (blockType is "thinking" or "redacted_thinking")
-                    throw new LlmConversionException([new("opaque_state", "$event.content_block", "推理签名必须使用 Claude 原生协议。")]);
+                else if (blockType is "thinking" or "redacted_thinking" or "compaction")
+                    throw new LlmConversionException([new("opaque_state", "$event.content_block", "推理签名或压缩状态必须使用 Claude 原生协议。")]);
                 else Loss(Document, "$event.content_block." + blockType, "unsupported_content");
                 break;
             case "content_block_delta":
@@ -64,8 +69,8 @@ internal sealed partial class SourceStream
                     Check(delta, Document, "$event.delta", "type", "partial_json");
                     AppendArguments(Existing(blockKey), delta["partial_json"]);
                 }
-                else if (deltaType is "thinking_delta" or "signature_delta")
-                    throw new LlmConversionException([new("opaque_state", "$event.delta", "推理签名必须使用 Claude 原生协议。")]);
+                else if (deltaType is "thinking_delta" or "signature_delta" or "compaction_delta")
+                    throw new LlmConversionException([new("opaque_state", "$event.delta", "推理签名或压缩状态必须使用 Claude 原生协议。")]);
                 else Loss(Document, "$event.delta." + deltaType, "unsupported_content");
                 break;
             case "content_block_stop":
@@ -75,7 +80,9 @@ internal sealed partial class SourceStream
                 break;
             case "message_delta":
                 if (_claudeOpen.Count != 0) throw new InvalidDataException("Claude 消息结束前仍有未关闭的内容块。");
-                var terminal = Object(data["delta"]); Check(terminal, Document, "$event.delta", "stop_reason", "stop_sequence");
+                var terminal = Object(data["delta"]); Check(terminal, Document, "$event.delta", "stop_reason", "stop_sequence", "stop_details", "container");
+                if (terminal["stop_details"] is not null) Loss(Document, "$event.delta.stop_details");
+                if (terminal["container"] is not null) Loss(Document, "$event.delta.container");
                 if (terminal["stop_sequence"] is not null) Loss(Document, "$event.delta.stop_sequence");
                 if (terminal["stop_reason"] is not null) { Document.Finish = ResponseMapping.Finish(Text(terminal["stop_reason"]), protocol); _claudeFinished = true; }
                 UsageMapping.Read(data["usage"], protocol, Document);

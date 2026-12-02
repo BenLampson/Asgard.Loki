@@ -70,6 +70,7 @@ public sealed class VertexOmniVideoTests
     [Theory]
     [InlineData("""{"id":"interaction-123","status":"failed","errors":[{"code":"native_failure","message":"native failure"}]}""", VideoTaskState.Failed)]
     [InlineData("""{"id":"interaction-123","status":"incomplete","error":{"message":"native limit"}}""", VideoTaskState.Failed)]
+    [InlineData("""{"id":"interaction-123","status":"cancelled"}""", VideoTaskState.Cancelled)]
     [InlineData("""{"id":"interaction-123","status":"requires_action"}""", VideoTaskState.Unknown)]
     [InlineData("""{"id":"interaction-123","status":"completed","steps":[{"type":"thought"}]}""", null)]
     [InlineData("""{"id":"other","status":"in_progress"}""", null)]
@@ -86,6 +87,7 @@ public sealed class VertexOmniVideoTests
         {
             var result = await adapter.GetAsync("interaction-123", ct);
             Assert.Equal(state, result.State);
+            Assert.Equal(state is VideoTaskState.Failed or VideoTaskState.Cancelled, result.IsTerminal);
             Assert.Equal(body, result.Data.GetRawText());
         }
         Assert.Equal(1, handler.Calls);

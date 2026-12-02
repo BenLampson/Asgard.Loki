@@ -21,6 +21,8 @@ internal sealed class ConversionDocument
     internal LlmToolErrorFormat ToolErrorFormat { get; init; }
     /// <summary>本次明确转换的工具错误内容上限。</summary>
     internal int MaxToolErrorBytes { get; init; } = 1024 * 1024;
+    /// <summary>只允许显式选择的 Responses 到 Gemini 文本结果封装。</summary>
+    internal bool WrapGeminiToolOutputText { get; init; }
     /// <summary>单个纯文本文件的实际 UTF-8 字节上限。</summary>
     internal int MaxTextFileBytes { get; init; } = 1024 * 1024;
     /// <summary>有序原始语义消息。</summary>

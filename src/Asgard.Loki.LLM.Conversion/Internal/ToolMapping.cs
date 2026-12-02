@@ -105,7 +105,16 @@ internal static class ToolMapping
             else
             {
                 if (protocol == LlmProtocol.Responses) function["type"] = "function";
-                if (protocol == LlmProtocol.ClaudeMessages) { function["input_schema"] = function["parameters"]?.DeepClone(); function.Remove("parameters"); }
+                if (protocol == LlmProtocol.ClaudeMessages)
+                {
+                    var schema = Object(function["parameters"]);
+                    foreach (var field in schema)
+                        if (field.Key is "oneOf" or "anyOf" or "allOf")
+                            throw new LlmConversionException([new("unsupported_tool_schema", $"$.tools[{tools.Count}].input_schema.{field.Key}",
+                                "Claude 工具输入不支持顶层组合约束，合并分支可能改变允许的参数。")]);
+                    function.Remove("parameters");
+                    function["input_schema"] = schema;
+                }
                 if (protocol == LlmProtocol.Gemini)
                 {
                     if (function.Remove("strict")) Loss(doc, "$.tools[].strict");

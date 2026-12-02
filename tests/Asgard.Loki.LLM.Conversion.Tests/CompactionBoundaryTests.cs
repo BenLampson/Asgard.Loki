@@ -39,6 +39,28 @@ public sealed class CompactionBoundaryTests
         Assert.Contains(failure.Diagnostics, d => d.Code == "opaque_state");
     }
 
+    /// <summary>Claude 压缩块或增量立即终止跨协议流，同协议完整保留事件。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClaudeStream_RejectsCompactionBeforeSuccessfulCompletion(bool delta)
+    {
+        var source = ConversionFixtures.Stream(LlmProtocol.ClaudeMessages).ToArray();
+        var stream = new LlmProtocolStreamConverter(LlmProtocol.ClaudeMessages, LlmProtocol.Responses, new() { AllowLoss = true });
+        stream.Push(source[0]);
+        if (delta) stream.Push(source[1]);
+        var frame = JsonNode.Parse(delta
+            ? """{"type":"content_block_delta","index":0,"delta":{"type":"compaction_delta","content":"summary"}}"""
+            : """{"type":"content_block_start","index":0,"content_block":{"type":"compaction","content":null}}""")!.AsObject();
+        var error = Assert.Throws<LlmConversionException>(() => stream.Push(frame));
+        Assert.Contains(error.Diagnostics, d => d.Code == "opaque_state" && d.Path == (delta ? "$event.delta" : "$event.content_block"));
+        Assert.Throws<InvalidOperationException>(() => stream.Complete());
+
+        var native = new LlmProtocolStreamConverter(LlmProtocol.ClaudeMessages, LlmProtocol.ClaudeMessages);
+        var copy = Assert.Single(native.Push(frame));
+        Assert.True(JsonNode.DeepEquals(frame, JsonNode.Parse(copy.Data.GetRawText())));
+    }
+
     /// <summary>同协议复制仍然完整保留加密项，不受跨协议拒绝规则影响。</summary>
     [Fact]
     public void NativeIdentity_PreservesCompactionItems()

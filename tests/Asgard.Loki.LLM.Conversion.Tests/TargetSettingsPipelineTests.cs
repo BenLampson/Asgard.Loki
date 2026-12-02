@@ -13,6 +13,27 @@ public sealed class TargetSettingsPipelineTests
     /// <summary>十二个方向均覆盖完整调用和流式枚举。</summary>
     public static TheoryData<LlmProtocol, LlmProtocol, bool> Calls => ConvertingProviderTests.Calls;
 
+    /// <summary>面向不接受采样字段的 Claude 版本时，默认值、零和显式 null 也必须在 HTTP 前拒绝。</summary>
+    [Theory]
+    [InlineData(LlmProtocol.ChatCompletions, "temperature", "temperature", "1")]
+    [InlineData(LlmProtocol.Responses, "top_p", "top_p", "null")]
+    [InlineData(LlmProtocol.Gemini, "topK", "top_k", "0")]
+    public async Task ClaudeWithoutSampling_RejectsPresentSourceFields(
+        LlmProtocol source, string field, string targetField, string value)
+    {
+        using var handler = new StubHttpHandler((_, _) => throw new InvalidOperationException("不应调用上游。"));
+        await using var client = ConvertingProviderTests.Build(handler, source, LlmProtocol.ClaudeMessages,
+            options: new() { AllowLoss = true, DefaultMaxTokens = 256, TargetSettings = new() { SupportsSampling = false } });
+        var request = Request(source);
+        request["model"] = "public";
+        var config = source == LlmProtocol.Gemini
+            ? (request["generationConfig"] ??= new JsonObject()).AsObject() : request;
+        config[field] = JsonNode.Parse(value);
+        var error = await Assert.ThrowsAsync<LlmConversionException>(() => ConvertingProviderTests.CompleteAsync(client, source, request));
+        Assert.Equal("$." + targetField, Assert.Single(error.Diagnostics).Path);
+        Assert.Equal(0, handler.Calls);
+    }
+
     /// <summary>允许的强度到达原生字段；原始可变列表在注册后修改也不能改变行为。</summary>
     [Theory]
     [MemberData(nameof(Calls))]

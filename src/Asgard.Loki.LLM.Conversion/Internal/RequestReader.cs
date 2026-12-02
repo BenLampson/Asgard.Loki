@@ -12,6 +12,8 @@ internal static class RequestReader
         var doc = new ConversionDocument { Model = Text(source["model"]), TextFileEncoding = options?.TextFileEncoding ?? LlmTextFileEncoding.Unspecified,
             MaxTextFileBytes = options?.MaxTextFileBytes ?? 1024 * 1024, ToolErrorFormat = options?.ToolErrorFormat ?? LlmToolErrorFormat.NativeOnly,
             MaxToolErrorBytes = options?.MaxToolErrorBytes ?? 1024 * 1024,
+            WrapGeminiToolOutputText = protocol == LlmProtocol.Responses && target == LlmProtocol.Gemini
+                && options?.TargetSettings?.WrapGeminiToolOutputText == true,
             PreserveConverseAnthropicReasoning = protocol == LlmProtocol.ClaudeMessages && target == LlmProtocol.BedrockConverse
                 && options?.BedrockConverseModelDialect == BedrockConverseModelDialect.Anthropic };
         switch (protocol)
@@ -88,9 +90,11 @@ internal static class RequestReader
             var type = item["type"]?.GetValue<string>() ?? "message";
             if (type == "message")
             {
+                var diagnosticsBeforeMessage = doc.Diagnostics.Count;
                 Check(item, doc, "$.input[]", "type", "role", "content");
                 var message = new ConversionMessage(Text(item["role"]));
                 ContentMapping.Read(item["content"], LlmProtocol.Responses, message, doc);
+                message.HasContentLoss = doc.Diagnostics.Count != diagnosticsBeforeMessage;
                 doc.Messages.Add(message);
             }
             else if (type == "function_call")
@@ -115,7 +119,7 @@ internal static class RequestReader
     /// <summary>读取 Claude 系统块、消息及工具结果。</summary>
     private static void Claude(JsonObject source, ConversionDocument doc)
     {
-        Check(source, doc, "$", "model", "messages", "system", "max_tokens", "stream", "temperature", "top_p", "top_k", "stop_sequences", "tools", "tool_choice", "thinking", "output_config");
+        Check(source, doc, "$", "model", "messages", "system", "max_tokens", "stream", "temperature", "top_p", "top_k", "stop_sequences", "tools", "tool_choice", "thinking", "output_config", "compaction");
         Settings(source, doc, ("temperature", "temperature"), ("top_p", "topP"), ("top_k", "topK"), ("max_tokens", "maxTokens"), ("stop_sequences", "stop"));
         if (source["system"] is not null)
         {

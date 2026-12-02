@@ -67,7 +67,7 @@ public sealed class Image26WireTests
 
     /// <summary>原生 SVG 与 GIF 请求分别保留正确的参数和完整输出字节。</summary>
     [Theory]
-    [InlineData("svg", "{\"model\":\"svg-author\",\"reasoning_effort\":\"high\"}", "<svg/>")]
+    [InlineData("svg", "{\"model\":\"svg-author\",\"reasoning\":{\"effort\":\"high\"}}", "<svg/>")]
     [InlineData("gif", null, "GIF89a")]
     public async Task Generation_PreservesNativeOutputSettings(string format, string? svg, string output)
     {
@@ -79,7 +79,10 @@ public sealed class Image26WireTests
             Assert.Equal(format, data.GetProperty("output_format").GetString());
             Assert.Equal("high", data.GetProperty("complexity").GetString());
             if (svg is not null)
+            {
                 Assert.Equal("svg-author", data.GetProperty("svg").GetProperty("model").GetString());
+                Assert.Equal("high", data.GetProperty("svg").GetProperty("reasoning").GetProperty("effort").GetString());
+            }
             else
             {
                 Assert.Equal(9, data.GetProperty("frame_count").GetInt32());
@@ -100,6 +103,7 @@ public sealed class Image26WireTests
         }
         var result = await adapter.GenerateAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(bytes, result.Images[0].Decode().ToArray());
+        Assert.Equal(format == "svg" ? "image/svg+xml" : "image/gif", result.Images[0].ContentType);
         Assert.Equal(format, result.Data.GetProperty("output_format").GetString());
     }
 }

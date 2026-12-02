@@ -71,7 +71,7 @@ public sealed class MiniMaxVideoAdapter : IVideoTaskAdapter
     /// <summary>显式取得一次任务窗口，不补文件查询、下载或后台轮询。</summary>
     private async Task<VideoTaskSnapshot> QueryCoreAsync(HttpRequestMessage request, string expectedId, CancellationToken cancellationToken)
     {
-        var data = await SendAsync(request, _version == MiniMaxVideoApiVersion.V1, cancellationToken).ConfigureAwait(false);
+        var data = await SendAsync(request, _version == MiniMaxVideoApiVersion.V1, cancellationToken, allowFlatTask: _version == MiniMaxVideoApiVersion.V2).ConfigureAwait(false);
         var result = MiniMaxVideoProtocol.Query(data, _version, expectedId); cancellationToken.ThrowIfCancellationRequested(); return result;
     }
     /// <summary>仅为成功 v1 视频快照取得一次原生结果文件元数据，不接受任意文件目录操作，也不下载签名地址。</summary>
@@ -99,12 +99,12 @@ public sealed class MiniMaxVideoAdapter : IVideoTaskAdapter
         var message = new HttpRequestMessage(method, new Uri(_root, path)); message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _key); message.Headers.Accept.ParseAdd("application/json"); return message;
     }
     /// <summary>区分 HTTP/API 错误与任务失败，全部资源释放后才解析和公开完整原文。</summary>
-    private async Task<JsonElement> SendAsync(HttpRequestMessage request, bool requireBase, CancellationToken cancellationToken)
+    private async Task<JsonElement> SendAsync(HttpRequestMessage request, bool requireBase, CancellationToken cancellationToken, bool allowFlatTask = false)
     {
         var reply = await MiniMaxVideoHttp.SendAsync(_factory, _client, request, _responseLimit, cancellationToken).ConfigureAwait(false);
         if ((int)reply.Status is < 200 or >= 300) throw new VideoUpstreamException("MiniMax 视频 HTTP 调用失败。", reply.Status, reply.Body, reply.ContentType);
         var data = MiniMaxVideoHttp.Parse(reply.Body, reply.ContentType);
-        if (MiniMaxVideoProtocol.HasApiError(data, requireBase)) throw new VideoUpstreamException("MiniMax 视频返回原生 API 错误。", reply.Status, reply.Body, reply.ContentType);
+        if (MiniMaxVideoProtocol.HasApiError(data, requireBase, allowFlatTask)) throw new VideoUpstreamException("MiniMax 视频返回原生 API 错误。", reply.Status, reply.Body, reply.ContentType);
         cancellationToken.ThrowIfCancellationRequested(); return data;
     }
 }

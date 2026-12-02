@@ -746,7 +746,7 @@ HTTP/nonzero numeric API errors retain raw bytes/status/content type; malformed 
 
 ## Native Kling video
 
-`Asgard.Loki.Video.Kling` references only Video, Infrastructure and Microsoft.Extensions.Http. `KlingVideoAdapter` implements the existing task adapter; native operation and authentication are explicit required target settings. The selected text2video/image2video route, HTTPS root, actual model, credential digest, client, implementation and byte limits enter the persistent target identity. No new common Video base contract or capability dependency is introduced.
+`Asgard.Loki.Video.Kling` references Video, Infrastructure and Microsoft.Extensions.Http. Its task adapter binds the selected operation, HTTPS root, actual model, credential digest, client, implementation and byte limits into each task reference.
 
 ```mermaid
 classDiagram
@@ -756,17 +756,18 @@ KlingVideoOptions --> KlingVideoOperation : explicit native route
 KlingVideoOptions --> KlingVideoAuthentication : API Key or AK/SK JWT
 KlingVideoAdapter --> KlingVideoJwt : provider-owned HS256 signing
 KlingVideoAdapter --> KlingVideoJson : native envelope and task correlation
+KlingVideoAdapter --> KlingTaskResult : decode and correlate task snapshots
 KlingVideoAdapter --> HttpBodyReader : bounded transport bytes
 KlingVideoAdapter --> VideoTaskSnapshot : complete original JSON
 ```
 
-The adapter snapshots original request JSON and supplies only the configured `model_name`. Original duration strings, raw image inputs, optional callback/external ID/watermark settings and unknown members retain their shape; no media heuristics select the route or model. Native API Key is sent unchanged. Legacy AK/SK mode creates one 30-minute HS256 JWT per explicit request with five-second nbf offset, using a borrowed clock; sending checks the time window again after client creation. JWT timestamps rotate without rebinding the stable task target. Mixed credential modes are rejected, with no key-prefix sniffing, login service, refresh or retry.
+The adapter snapshots the request before sending. Legacy text2video/image2video operations write the configured `model_name` into the body and query the task ID as a path segment. They accept an API Key or a per-request HS256 JWT from an AK/SK pair. Model-path operations use an API Key, put the configured model in `text-to-video/{model}`, `image-to-video/{model}` or `omni-video/{model}`, and retain the caller's native JSON. They query `tasks?task_ids={id}` and verify the single returned task ID.
 
-Queries escape the original ID as one path segment and require the same ID in the native result. HTTP and nonzero native code errors preserve raw bytes; known native states map independently of HTTP status, future states remain unknown, and successful tasks require a complete nonempty native video URL list. Full envelopes, video identities, durations, links, native deductions and unknown metadata remain unchanged; deductions are never synthesized as tokens. Results are delivered only after reading, outer disposal and final cancellation checks. The factory/clock remain borrowed. Listing, custom external-ID queries, callback hosting, background polling and media downloading are outside these two endpoint implementations. See the [provider support matrix, initialization and offline-only validation status](../src/Asgard.Loki.Video.Kling/README.md).
+Successful legacy tasks expose `task_result.videos`. A successful model-path query exposes the original `outputs` array, including any attached images and at least one video URL. Both retain the native envelope, unknown status values and error bytes. Queries run once per call. See the [provider support matrix and initialization](../src/Asgard.Loki.Video.Kling/README.md).
 
 ## Native MiniMax video v1/v2
 
-`Asgard.Loki.Video.MiniMax` references Video, Infrastructure and Microsoft.Extensions.Http. `MiniMaxVideoAdapter` captures an explicit native v1/v2 contract independently of the model name. v1 uses flat generation JSON, a task-ID query parameter and original file ID; v2 uses native multimodal `content`, a task-ID path segment and a `task` result envelope. Both use the existing Video submit/query/reference mechanism, with no capability-to-capability calls or new required base contract.
+`Asgard.Loki.Video.MiniMax` references Video, Infrastructure and Microsoft.Extensions.Http. `MiniMaxVideoAdapter` captures an explicit native v1/v2 contract independently of the model name. V1 uses flat generation JSON, a task-ID query parameter and the original file ID. V2 uses native multimodal `content` and a task-ID path segment. Its query returns a `task` envelope by default, or the task object at the root when the submitter requests `response_format: "flat"`. Both formats retain the task ID, status, content and usage.
 
 ```mermaid
 classDiagram
@@ -1026,7 +1027,7 @@ The public surface is `loki.LLM.ChatCompletions`, `loki.LLM.Responses`, `loki.LL
 
 Requests have strongly named core fields and extension JSON parameters. Results own an independent JSON snapshot. Preserve unknown fields/events, input/output items, tools, reasoning, usage, cache controls, errors and original IDs. Only actual model mapping and the method-selected stream switch are changed. Extension parameters cannot override explicitly declared core fields.
 
-The currently implemented LLM providers are Volcengine Ark, OpenAI, Anthropic Claude Messages and Google Gemini Developer API over HTTP/JSON and SSE, plus native Ollama Chat/generate over JSON/NDJSON. Provider packages reference only LLM and standard HTTP dependencies. OpenAI additionally implements explicit native Responses compaction and WebSocket through optional LLM contracts; Gemini Live and Bedrock/Vertex AI authentication remain unimplemented. There is no automatic protocol conversion in native providers. Claude streams require `message_stop` or an explicit error; Gemini streams require a terminal reason for every observed candidate or an explicit prompt block/error. Native unknown events, signed reasoning and media remain unchanged.
+The [LLM provider matrix](../README.md#supported-capabilities) lists the implemented protocols and transports. Each provider owns its authentication, including the Bedrock and Vertex integrations. Native providers preserve unknown events, signed reasoning and media. Claude streams require `message_stop` or an explicit error. Gemini streams require a terminal reason for each observed candidate or an explicit prompt block or error. Applications can register the conversion decorator when they need a different protocol.
 
 ```mermaid
 classDiagram
@@ -1202,6 +1203,10 @@ ResponsesWebSocketState --> OpenAiResponsesWebSocketOptions
 
 Optional `LlmConversionTargetSettings` belongs only to the conversion package. `TargetSettingsValidator` checks final converted request fields, including configured defaults/replacements, against caller-declared efforts, native thinking modes, formats, explicit token ranges and control-field support. Violations hard-fail before provider IO even with `AllowLoss`. Missing declarations add no restrictions; missing request arguments are never filled or treated as known upstream defaults. This is not an account/model catalog, usage quota or native-request filter. Same-protocol/native branches and response/event content stay unchanged. `ConversionOptionsSnapshot` deep-copies and canonicalizes list sets at registration/per pure call; profiles enter complete-target implementation identity. Different profiles use separate configured converting providers/targets, not a runtime model-name policy lookup.
 
+For targets declaring no assistant prefill, `AssistantPrefillPolicy` rejects a final assistant turn before HTTP. Explicitly loss-tolerant Responses conversion may omit only an assistant text suffix after an input turn, with a diagnostic and the original request retained. An independent opt-in encodes a Responses tool output string as Gemini's `response.output` when the string is not already a JSON object. Both policies participate in the configured binding without changing existing default binding bytes.
+
+`GeminiToolHistoryPolicy` groups adjacent Responses calls and adjacent Chat/Responses results into Gemini turns. Parallel results are matched by ID and emitted in the original call order. Incomplete or interrupted result turns fail before HTTP. A target declaring `RequiresGeminiToolThoughtSignatures` rejects cross-protocol tool history in the current turn. Native Gemini history retains the original signatures.
+
 ```mermaid
 classDiagram
 LlmConversionOptions --> GeminiOutputFormat
@@ -1209,6 +1214,10 @@ LlmConversionOptions --> LlmConversionTargetSettings : optional caller declarati
 ConvertingLlmProvider --> ConversionOptionsSnapshot : independent immutable lists
 LlmProtocolConverter --> TargetSettingsValidator : final converted request only
 TargetSettingsValidator --> LlmConversionTargetSettings : validate without mutation
+AssistantPrefillPolicy --> LlmConversionTargetSettings : optional prefill compatibility
+LlmProtocolConverter --> GeminiToolHistoryPolicy : normalize Gemini request turns
+GeminiToolHistoryPolicy --> LlmConversionTargetSettings : optional signature requirement
+ToolErrorMapping --> ConversionDocument : explicit Gemini tool text carrier
 LlmConversionOptions --> GeminiFunctionSchemaFormat
 LlmConversionOptions --> LlmHostedSearchTarget : explicit fixed target declaration
 LlmProtocolConverter --> HostedSearchCodec : native request configuration only
@@ -1736,6 +1745,8 @@ OpenAiImageAdapter --> ImageUpstreamException : native generation failure
 ImageUpstreamException --> ImageGenerationEvent : optional original SSE error
 OpenAiImageAdapter --> ImageNativeJson : pure container validation
 OpenAiImageEditAdapter --> ImageNativeJson : pure container validation
+OpenAiImageAdapter --> OpenAiImageOutputOptions : known format constraints
+OpenAiImageEditAdapter --> OpenAiImageOutputOptions : known format constraints
 ```
 
 JSON extension values are cloned without downloading references or resolving file IDs. Multipart snapshots preserve original image order, separate mask and markup roles, names/content types and literal repeated/empty fields. Every file slot requires a distinct readable stream. The core neither reads nor queries length/position, rewinds, opens filenames, decodes media or disposes borrowed uploads/adapters. Part encoding, eligibility and format constraints belong to the provider. OpenAI accepts one of mask or markup in either native form; the Azure adapter rejects a markup upload before I/O. The existing `ImageGenerationResult` preserves the common complete image response container, without falling back to generation.
@@ -2100,6 +2111,7 @@ The existing core HTTP Responses client records ownership only for explicitly kn
 ```mermaid
 classDiagram
     AnthropicLlmProvider --> AnthropicHttpOptions : snapshots
+    AnthropicLlmProvider --> AnthropicMessagesContract : validates version and request mode
     AnthropicHttpOptions --> AnthropicAuthentication : explicit header
     AnthropicLlmProvider --> IHttpClientFactory : borrows
     AnthropicLlmProvider --> AnthropicHttpJson : bounded strict bytes and JSON
@@ -2110,9 +2122,11 @@ classDiagram
 
 The supplier now owns its complete HTTP boundary rather than the old generic native HTTP helper. Source message/content/tool association uses finite supplier-local state; unknown data remains raw and indices/IDs are not renumbered. No argument aggregation, image/document interpretation, reasoning/signature rewriting or tool execution is introduced. Stop-reason candidates and native terminal/tail events wait for EOF/length, async/sync disposal and final cancellation; late errors discard held success. Strict bytes/JSON and policy limits fail without trimming or retrying. A named client's selected auth/version/Host is overridden per request, while unselected auth/signature defaults fail without send.
 
-No provider-to-provider reference is added: native Key-mode Messages uses the existing Anthropic package; InvokeModel/Converse and eventual Mantle SigV4 remain AWS-owned. Generic explicit Bearer transport is not proof of endpoint/model acceptance. No live account, cloud login, background worker or remote Actions run is added.
+The Anthropic package handles API-Key and Bearer Messages endpoints. The AWS package owns InvokeModel, Converse and Mantle SigV4. For the `2026-10-21` Messages contract, Bedrock Runtime InvokeModel and Vertex rawPredict carry `anthropic_version` in the JSON body. Mantle carries `anthropic-version` in the signed HTTP headers. The configured version participates in the corresponding provider binding. See the [AWS provider](../src/Asgard.Loki.LLM.AWS/README.md) and [Vertex provider](../src/Asgard.Loki.LLM.GoogleVertex/README.md).
 
 ### Native Messages settings and sample integrity
+
+The `apiVersion` constructor argument selects the Messages wire contract and participates in Session identity. Its default is `2023-06-01`. Selecting `2026-10-21` checks removed sampling fields and role-specific document and citation rules before HTTP. Both versions use the Messages endpoint. A synchronous `max_tokens: 0` request can pre-warm the prompt cache on supported targets. Cross-protocol conversion rejects cache pre-warming. See the [supplier contract](../src/Asgard.Loki.LLM.Anthropic/README.md).
 
 The separate conversion test composition fixes the existing decorator to ClaudeMessages and the existing Anthropic transport, keeping production dependencies unchanged. Sixteen new public SDK tests compare independent complete final requests for high/off thinking and Schema constraints under explicit Key/Bearer modes. Schema naming loss still requires explicit consent and a diagnostic; budgets cannot override an off source, and late native errors cannot release converted finish. No algorithm/option/contract change is introduced. Full native fixtures align block indices with final array positions; an extra raw sparse-index passthrough test is kept separate from two strict conversion rejection cases.
 
